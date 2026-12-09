@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useEffect, useMemo, useState } from "react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -159,8 +160,11 @@ const MileageLogForm: React.FC<MileageLogFormProps> = ({
 
   const availableVehiclesForSelectedClient = useMemo(() => {
     if (!selectedClientId) return [];
-    return vehicles.filter(v => v.clientId === selectedClientId && (v.status === "active" || v.status === "rented"));
+    return vehicles.filter(v => !v.isDeleted && v.clientId === selectedClientId && (v.status === "active" || v.status === "rented"));
   }, [selectedClientId, vehicles]);
+
+  const noAvailableVehicle = !loadingData && Boolean(selectedClientId) && availableVehiclesForSelectedClient.length === 0;
+  const hasAssignedVehicle = vehicles.some(v => !v.isDeleted && v.clientId === selectedClientId);
 
   const selectedVehicle = useMemo(() => {
     if (!selectedVehicleId) return null;
@@ -308,12 +312,12 @@ const MileageLogForm: React.FC<MileageLogFormProps> = ({
                 <Select
                   onValueChange={field.onChange}
                   value={field.value ?? ""}
-                  disabled={isSubmitting || !selectedClientId}
+                  disabled={isSubmitting || !selectedClientId || noAvailableVehicle}
                 >
                   <FormControl>
                     <SelectTrigger className={inputClass}>
                       <SelectValue
-                        placeholder={!selectedClientId ? "Seleccione un cliente primero" : "Seleccione un vehículo"}
+                        placeholder={!selectedClientId ? "Seleccione un cliente primero" : noAvailableVehicle ? "Sin vehículo disponible" : "Seleccione un vehículo"}
                       />
                     </SelectTrigger>
                   </FormControl>
@@ -329,6 +333,22 @@ const MileageLogForm: React.FC<MileageLogFormProps> = ({
                     )}
                   </SelectContent>
                 </Select>
+                {noAvailableVehicle && (
+                  <div className="space-y-2 rounded-lg border border-amber-400/25 bg-amber-400/10 p-3">
+                    <p role="status" className="text-sm fe-text-secondary">
+                      {hasAssignedVehicle
+                        ? "El cliente no tiene un vehículo activo o rentado disponible para registrar kilometraje."
+                        : "Este cliente no tiene un vehículo asignado. Asígnale uno antes de registrar kilometraje."}
+                    </p>
+                    {!hasAssignedVehicle && (
+                      <Button asChild variant="outline" size="sm">
+                        <Link href={`/dashboard/vehicles/assignments?${new URLSearchParams({
+                          action: "new", clientId: selectedClientId, from: "mileage",
+                        })}`}>Ir a asignaciones</Link>
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <FormMessage />
               </FormItem>
             )}
@@ -413,7 +433,7 @@ const MileageLogForm: React.FC<MileageLogFormProps> = ({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !selectedVehicleId || noAvailableVehicle}
               className="h-10 rounded-xl bg-[var(--fe-lime)] px-4 text-xs font-semibold text-[var(--fe-ink)] hover:bg-[var(--fe-lime)]/90"
             >
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" strokeWidth={1.75} />}

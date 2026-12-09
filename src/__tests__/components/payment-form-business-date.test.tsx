@@ -4,7 +4,7 @@ import { PaymentForm } from '@/app/(protected)/dashboard/finanzas/payments/compo
 import { toast } from 'sonner';
 
 const mockRpc = jest.fn();
-const mockData = { financialRecords: [], financialCategories: [] as Array<Record<string, unknown>>, clients: [], partners: [], credits: [] as Array<Record<string, unknown>>, creditPaymentSchedules: [], selectedCompanyId: 'qa', refreshData: jest.fn() };
+const mockData = { financialRecords: [], financialCategories: [] as Array<Record<string, unknown>>, clients: [] as Array<Record<string, unknown>>, partners: [], credits: [] as Array<Record<string, unknown>>, creditPaymentSchedules: [], selectedCompanyId: 'qa', refreshData: jest.fn() };
 jest.mock('@/contexts/data-provider', () => ({ useData: () => mockData, calculatePartnerBalance: () => 0 }));
 jest.mock('@/contexts/auth-provider', () => ({ useAuth: () => ({ currentUser: { uid: 'qa-user', companyId: 'qa' } }) }));
 jest.mock('@/app/(protected)/dashboard/finanzas/payments/history/components/payment-history-view', () => ({ PaymentHistoryView: () => null }));
@@ -27,6 +27,7 @@ beforeEach(() => { jest.useFakeTimers(); jest.setSystemTime(new Date('2026-11-07
 afterEach(() => {
   jest.useRealTimers();
   mockData.credits = [];
+  mockData.clients = [];
   mockData.financialCategories = [];
   mockRpc.mockReset();
   sessionStorage.clear();
@@ -78,4 +79,17 @@ it.each([false, true])('reutiliza la clave tras perder la respuesta de una liqui
   current.unmount();
   render(<PaymentForm embedded />);
   expect(screen.queryByRole('button', { name: 'Reintentar pago' })).not.toBeInTheDocument();
+});
+
+it('explica y bloquea aplicar un depósito sin saldo sin bloquear el pago directo', () => {
+  mockData.clients = [{ id: 'client', companyId: 'qa', firstname: 'Prueba', lastname: 'QA', status: 'active', createdAt: '2026-01-01' }];
+  render(<PaymentForm embedded />);
+  fireEvent.change(screen.getByRole('option', { name: 'Prueba QA' }).closest('select')!, { target: { value: 'client' } });
+  const source = screen.getByRole('option', { name: 'Aplicar depósito en garantía' }).closest('select')!;
+  fireEvent.change(source, { target: { value: 'security_deposit' } });
+  expect(screen.getByText(/Este cliente no tiene depósito en garantía disponible/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeDisabled();
+  expect(mockRpc).not.toHaveBeenCalled();
+  fireEvent.change(source, { target: { value: 'direct' } });
+  expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeEnabled();
 });
