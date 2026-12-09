@@ -399,7 +399,7 @@ export default function ClientsPage() {
                       >
                         <Button variant="outline">
                           <Download className="h-4 w-4 mr-2" />
-                          Exportar
+                          Opciones de exportación
                         </Button>
                       </ExportDialog>
                       <Button
@@ -428,6 +428,8 @@ export default function ClientsPage() {
               loading={loadingData}
               searchPlaceholder="Buscar por nombre, teléfono, vehículo..."
               noResultsText="No se encontraron clientes con los filtros aplicados."
+              tableExportLabel="Exportar tabla (Excel)"
+              tableExportFileName="tabla_clientes"
               rowSelection={rowSelection}
               setRowSelection={setRowSelection}
               mobileCardRenderer={(client) => {

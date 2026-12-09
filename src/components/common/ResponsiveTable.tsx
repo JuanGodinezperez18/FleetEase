@@ -14,6 +14,8 @@ interface ResponsiveTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   mobileCardRenderer: (item: TData) => React.ReactNode;
   title?: string;
+  tableExportLabel?: string;
+  tableExportFileName?: string;
   searchPlaceholder?: string;
   noResultsText?: string;
   loading?: boolean;
@@ -44,6 +46,8 @@ export function ResponsiveTable<TData, TValue>({
   columns,
   mobileCardRenderer,
   title,
+  tableExportLabel,
+  tableExportFileName,
   searchPlaceholder,
   noResultsText,
   loading = false,
@@ -141,6 +145,8 @@ export function ResponsiveTable<TData, TValue>({
       rowSelection={rowSelection}
       setRowSelection={setRowSelection}
       pageSize={pageSize}
+      exportLabel={tableExportLabel}
+      exportFileName={tableExportFileName}
     />
   );
 }

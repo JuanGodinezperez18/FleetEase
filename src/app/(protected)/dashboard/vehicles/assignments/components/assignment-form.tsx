@@ -44,9 +44,10 @@ interface AssignmentFormProps {
   onSuccess: () => void;
   onCancel: () => void;
   preselectedVehicleId?: string;
+  preselectedClientId?: string;
 }
 
-export function AssignmentForm({ onSuccess, onCancel, preselectedVehicleId }: AssignmentFormProps) {
+export function AssignmentForm({ onSuccess, onCancel, preselectedVehicleId, preselectedClientId }: AssignmentFormProps) {
   const { clients, rawVehicles, vehicleAssignmentLogs, createVehicleAssignment, selectedCompanyId, credits } = useData();
   const { currentUser } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -58,7 +59,7 @@ export function AssignmentForm({ onSuccess, onCancel, preselectedVehicleId }: As
   const form = useForm<AssignmentFormValues>({
     resolver: zodResolver(assignmentSchema),
     defaultValues: {
-      clientId: '',
+      clientId: preselectedClientId || '',
       vehicleId: preselectedVehicleId || '',
       odometerReading: '',
       fuelLevel: '',
