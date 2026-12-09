@@ -1,0 +1,32 @@
+.header {
+  container: report-header / inline-size;
+  flex-direction: column !important;
+  align-items: stretch !important;
+}
+
+.controls {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.filters {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.exports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@container report-header (min-width: 44rem) {
+  .controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

@@ -43,3 +43,14 @@ test('no muestra totales ni exporta un periodo invertido o incompleto y permite 
   fireEvent.click(excel);
   await waitFor(() => expect(generateExcelReport).toHaveBeenCalledTimes(1));
 });
+
+test('agrupa las descargas y muestra explícitamente cuándo no hay movimientos', () => {
+  render(<Reports />);
+  const exports = screen.getByRole('group', { name: 'Exportar reporte' });
+  expect(exports).toContainElement(screen.getByRole('button', { name: 'PDF' }));
+  expect(exports).toContainElement(screen.getByRole('button', { name: 'Excel' }));
+  expect(screen.getByText('No hay ingresos ni gastos operativos en este periodo.')).toBeVisible();
+  fireEvent.mouseDown(screen.getByRole('tab', {name:'Tendencias'}), {button:0,ctrlKey:false});
+  expect(screen.getByRole('heading', {name:'Tendencia mensual del periodo'})).toBeVisible();
+  expect(screen.getByText('No hay movimientos operativos en este periodo.')).toBeVisible();
+});
