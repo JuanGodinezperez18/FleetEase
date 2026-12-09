@@ -289,20 +289,21 @@ const ExpenseCategoriesChart = ({ analytics }: { analytics: FinancialAnalytics }
     [analytics.expenseCategories]
   );
   const [hoveredIndex, setHoveredIndex] = useState<number>();
-  const [selectedIndex, setSelectedIndex] = useState<number>();
-  const activeIndex = hoveredIndex ?? selectedIndex;
+  const [selectedCategory, setSelectedCategory] = useState<string>();
+  const selectedIndex = chartData.findIndex(item => item.name === selectedCategory);
+  const activeIndex = hoveredIndex ?? (selectedIndex >= 0 ? selectedIndex : undefined);
   const onEnter = useCallback((_: unknown, index: number) => setHoveredIndex(index), []);
   const onLeave = useCallback(() => setHoveredIndex(undefined), []);
-  const toggleSelection = useCallback((index: number) => {
+  const toggleSelection = useCallback((name: string) => {
     setHoveredIndex(undefined);
-    setSelectedIndex(previous => previous === index ? undefined : index);
+    setSelectedCategory(previous => previous === name ? undefined : name);
   }, []);
 
   const chartKey = useMemo(() => chartData.map(d => d.value).join("-"), [chartData]);
   const total = useMemo(() => chartData.reduce((s, d) => s + d.value, 0), [chartData]);
 
   return (
-    <Section title="Gastos por categoría" description="Top 8 del período · toca un segmento">
+    <Section title="Gastos por categoría" description="Top 8 del período · selecciona una categoría">
       <div className="relative h-[260px] sm:h-[300px] md:h-[320px]">
         {chartData.length === 0 ? (
           <div className="flex h-full items-center justify-center text-sm text-white/35">Sin datos</div>
@@ -324,7 +325,10 @@ const ExpenseCategoriesChart = ({ analytics }: { analytics: FinancialAnalytics }
                 shape={sector => sector.index === activeIndex ? renderActiveShape(sector) : <Sector {...sector} />}
                 onMouseEnter={onEnter}
                 onMouseLeave={onLeave}
-                onClick={(_, index) => toggleSelection(index)}
+                onClick={(_, index) => {
+                  const category = chartData[index];
+                  if (category) toggleSelection(category.name);
+                }}
               >
                 {chartData.map((_, index) => (
                   <Cell
@@ -350,27 +354,35 @@ const ExpenseCategoriesChart = ({ analytics }: { analytics: FinancialAnalytics }
           </div>
         )}
       </div>
-      {/* Legend – touch friendly */}
       {chartData.length > 0 && (
-        <div className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1.5 border-t border-white/[0.05] pt-3">
+        <ul className="mt-2 grid min-w-0 gap-1.5 border-t border-white/[0.05] pt-3">
           {chartData.map((item, index) => (
-            <button
-              key={item.name}
-              type="button"
-              onClick={() => toggleSelection(index)}
-              aria-pressed={selectedIndex === index}
-              className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] transition-colors ${
-                activeIndex === index ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70"
-              }`}
-            >
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{ background: PIE_COLORS[index % PIE_COLORS.length] }}
-              />
-              <span className="max-w-[90px] truncate sm:max-w-none">{item.name}</span>
-            </button>
+            <li key={item.name} className="min-w-0">
+              <button
+                type="button"
+                onClick={() => toggleSelection(item.name)}
+                aria-pressed={selectedCategory === item.name}
+                className={`grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 py-2 text-left text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#d7ff3f] sm:px-3 ${
+                  activeIndex === index || selectedCategory === item.name
+                    ? "bg-white/10 text-white"
+                    : "text-white/75 hover:bg-white/[0.06] hover:text-white"
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: PIE_COLORS[index % PIE_COLORS.length] }}
+                  />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{item.name}</span>
+                </span>
+                <span className="whitespace-nowrap font-medium tabular-nums text-white">
+                  {formatCurrency(item.value)}
+                </span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </Section>
   );
