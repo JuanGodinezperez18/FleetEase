@@ -27,24 +27,19 @@ export default function FinancialAnalysisPage() {
   const [selectedPartnerId, setSelectedPartnerId] = useState<string | "all">("all");
   const loadingData = loadingFinances || vehiclesLoading || loadingClients;
 
-  const filteredRecords = React.useMemo(() => {
+  const scopedRecords = React.useMemo(() => {
     return financialRecords.filter(record => {
       if (selectedCompanyId !== "all" && record.companyId !== selectedCompanyId) return false;
       if (selectedPartnerId !== "all") {
         if (selectedPartnerId === "none" && record.partnerId) return false;
         if (selectedPartnerId !== "none" && record.partnerId !== selectedPartnerId) return false;
       }
-      if (dateRange?.from || dateRange?.to) {
-        const recordDate = new Date(record.date);
-        if (dateRange.from && recordDate < dateRange.from) return false;
-        if (dateRange.to && recordDate > dateRange.to) return false;
-      }
       return true;
     });
-  }, [financialRecords, dateRange, selectedCompanyId, selectedPartnerId]);
+  }, [financialRecords, selectedCompanyId, selectedPartnerId]);
 
   const analytics = useFinancialAnalytics(
-    filteredRecords,
+    scopedRecords,
     clients,
     vehicles,
     dateRange,

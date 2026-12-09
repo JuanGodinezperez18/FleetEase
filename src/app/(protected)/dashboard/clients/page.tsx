@@ -225,10 +225,6 @@ export default function ClientsPage() {
     exportToExcel(dataToExport, { filename: options.filename, type: options.type });
   }, [filteredAndSortedClients, vehicles, exportToExcel, rowSelection, clientMetrics]);
 
-  const handleExportTemplate = () => {
-      toast.info("Función no disponible", { description: "La descarga de plantillas estará disponible próximamente." });
-  };
-
   const handleFormSubmit = async (data: ClientFormValues) => {
     setIsSubmitting(true);
     const toastId = toast.loading(editingClient ? "Actualizando cliente..." : "Agregando cliente...");
@@ -394,7 +390,6 @@ export default function ClientsPage() {
                       <ExportDialog
                         clients={filteredAndSortedClients}
                         onExport={handleExport}
-                        onExportTemplate={handleExportTemplate}
                         isExporting={isExporting}
                       >
                         <Button variant="outline">
