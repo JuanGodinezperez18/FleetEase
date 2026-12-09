@@ -3,7 +3,7 @@
 import { useClientPagination } from '@/hooks/use-client-pagination';
 import { ListPagination } from '@/components/common/list-pagination';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useData } from '@/hooks/use-data';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,10 @@ export default function VehicleAssignmentsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const preselectedVehicleId = searchParams.get('vehicleId') || undefined;
+  const fromCredits = searchParams.get('from') === 'credits';
+  const requestedClientId = fromCredits && searchParams.get('action') === 'new'
+    ? searchParams.get('clientId')
+    : null;
   const {
     vehicleAssignmentLogs,
     rawVehicles,
@@ -60,6 +64,21 @@ export default function VehicleAssignmentsPage() {
     () => new Map(clients.map((c: Client) => [c.id, c])),
     [clients]
   );
+
+  const handledClientId = useRef<string | null>(null);
+  const preselectedClientId = requestedClientId && clientById.has(requestedClientId)
+    ? requestedClientId
+    : undefined;
+
+  useEffect(() => {
+    if (!requestedClientId) {
+      handledClientId.current = null;
+      return;
+    }
+    if (loadingData || !preselectedClientId || handledClientId.current === requestedClientId) return;
+    handledClientId.current = requestedClientId;
+    setIsFormOpen(true);
+  }, [loadingData, preselectedClientId, requestedClientId]);
 
   const sortedLogs = useMemo(() => {
     let logs = [...vehicleAssignmentLogs];
@@ -143,7 +162,8 @@ export default function VehicleAssignmentsPage() {
               variant="ghost"
               size="icon"
               className="mt-0.5 h-9 w-9 rounded-xl text-white/50 hover:bg-white/[0.06] hover:text-white"
-              onClick={() => router.push('/dashboard/vehicles')}
+              aria-label={fromCredits ? 'Volver a Créditos' : 'Volver a Vehículos'}
+              onClick={() => router.push(fromCredits ? '/dashboard/credits' : '/dashboard/vehicles')}
             >
               <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
             </Button>
@@ -484,6 +504,7 @@ export default function VehicleAssignmentsPage() {
           </DialogHeader>
           <AssignmentForm
             preselectedVehicleId={preselectedVehicleId}
+            preselectedClientId={preselectedClientId}
             onCancel={() => setIsFormOpen(false)}
             onSuccess={() => {
               setIsFormOpen(false);

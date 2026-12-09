@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -220,6 +221,17 @@ export const CreditForm: React.FC<CreditFormProps> = ({ onSubmit, initialData, i
                   <p className="mt-1 text-sm text-rose-200/70">
                     Asigna un vehículo al cliente antes de crear el crédito.
                   </p>
+                  {!initialData && (
+                    <Button asChild type="button" variant="outline" size="sm" className="mt-3">
+                      <Link href={`/dashboard/vehicles/assignments?${new URLSearchParams({
+                        action: 'new',
+                        clientId: selectedClientId,
+                        from: 'credits',
+                      })}`}>
+                        Ir a asignaciones
+                      </Link>
+                    </Button>
+                  )}
                 </div>
               </div>
             )}

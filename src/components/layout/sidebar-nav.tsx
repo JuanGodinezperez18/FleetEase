@@ -257,7 +257,9 @@ const NotificationBell = () => {
 export function SidebarNav() {
   const pathname = usePathname();
   const router = useRouter();
-  const { state } = useSidebar();
+  const { state, setOpen, isMobile } = useSidebar();
+  const submenuIdPrefix = React.useId();
+  const showSubmenus = state === "expanded" || isMobile;
   const { notifications, loadingData } = useData();
   const { currentUser } = useAuth();
   const [openSections, setOpenSections] = React.useState<Record<string, boolean>>({});
@@ -291,7 +293,10 @@ export function SidebarNav() {
     [pathname]
   );
 
-  const handleToggleSection = (label: string) => setOpenSections(prev => ({ ...prev, [label]: !prev[label] }));
+  const handleToggleSection = (label: string) => {
+    if (!showSubmenus) setOpen(true);
+    setOpenSections(prev => ({ ...prev, [label]: !showSubmenus || !prev[label] }));
+  };
   const handleNavigation = (href: string) => router.push(href);
 
   React.useEffect(() => {
@@ -310,6 +315,8 @@ export function SidebarNav() {
         const previousItem = filteredNavItems[index - 1];
         const previousGroup = previousItem ? navGroupByLabel[previousItem.label] : undefined;
         const showGroup = group && group !== previousGroup;
+        const submenuId = `${submenuIdPrefix}-submenu-${index}`;
+        const submenuExpanded = showSubmenus && Boolean(openSections[item.label]);
         return (
           <React.Fragment key={item.label}>
             {showGroup && <NavGroupLabel label={group} collapsed={state === "collapsed"} />}
@@ -321,6 +328,8 @@ export function SidebarNav() {
                     isActive={isSectionActive(item.basePath, item.subItems)}
                     tooltip={item.label}
                     aria-label={item.label}
+                    aria-expanded={submenuExpanded}
+                    aria-controls={submenuId}
                     className={cn(itemBase, isSectionActive(item.basePath, item.subItems) && itemActive)}
                   >
                     <div
@@ -338,43 +347,47 @@ export function SidebarNav() {
                       )}
                       strokeWidth={1.75}
                     />
-                    {state === "expanded" && (
+                    {showSubmenus && (
                       <>
                         <span className="flex-1 text-[13px]">{item.label}</span>
                         <ChevronRight
                           className={cn(
-                            "h-3.5 w-3.5 fe-text-faint transition-transform duration-300",
-                            openSections[item.label] && "rotate-90"
+                            "h-4 w-4 shrink-0 fe-text-secondary transition-transform duration-200",
+                            submenuExpanded && "rotate-90"
                           )}
-                          strokeWidth={1.75}
+                          strokeWidth={2}
+                          aria-hidden="true"
                         />
                       </>
                     )}
                   </SidebarMenuButton>
-                  {openSections[item.label] && state === "expanded" && (
-                    <SidebarMenuSub className="fe-sidebar-submenu ml-3 space-y-0.5 border-l fe-border-subtle pl-2">
-                      {item.subItems.map(subItem => (
-                        <SidebarMenuSubItem key={subItem.label}>
-                          {subItem.external ? (
-                            <a
-                              href={subItem.href}
-                              className="group relative flex items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] fe-text-muted transition-all duration-200 hover:bg-[var(--fe-hover)] hover:text-[var(--fe-text)]"
-                            >
-                              {subItem.icon && (
-                                <subItem.icon className="h-3.5 w-3.5 shrink-0 fe-text-faint" strokeWidth={1.75} />
-                              )}
-                              <span>{subItem.label}</span>
-                            </a>
-                          ) : (
-                            <SidebarMenuSubButton
-                              onClick={() => handleNavigation(subItem.href)}
-                              isActive={pathname === subItem.href}
-                              aria-label={subItem.label}
-                              className={cn(
-                                "group relative rounded-lg fe-text-muted hover:bg-[var(--fe-hover)] hover:text-[var(--fe-text)]",
-                                pathname === subItem.href && "bg-[var(--fe-nav-active)] font-medium fe-text"
-                              )}
-                            >
+                  <SidebarMenuSub
+                    id={submenuId}
+                    hidden={!submenuExpanded}
+                    className={cn("fe-sidebar-submenu ml-3 space-y-0.5 border-l fe-border-subtle pl-2", !submenuExpanded && "hidden")}
+                  >
+                    {item.subItems.map(subItem => (
+                      <SidebarMenuSubItem key={subItem.label}>
+                        {subItem.external ? (
+                          <a
+                            href={subItem.href}
+                            className="group relative flex items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] fe-text-muted transition-all duration-200 hover:bg-[var(--fe-hover)] hover:text-[var(--fe-text)]"
+                          >
+                            {subItem.icon && (
+                              <subItem.icon className="h-3.5 w-3.5 shrink-0 fe-text-faint" strokeWidth={1.75} />
+                            )}
+                            <span>{subItem.label}</span>
+                          </a>
+                        ) : (
+                          <SidebarMenuSubButton
+                            asChild
+                            isActive={pathname === subItem.href}
+                            className={cn(
+                              "group relative rounded-lg fe-text-muted hover:bg-[var(--fe-hover)] hover:text-[var(--fe-text)]",
+                              pathname === subItem.href && "bg-[var(--fe-nav-active)] font-medium fe-text"
+                            )}
+                          >
+                            <Link href={subItem.href} aria-current={pathname === subItem.href ? "page" : undefined}>
                               <div
                                 className={cn(
                                   "absolute left-0 top-1/2 h-0 w-0.5 -translate-y-1/2 rounded-r-full bg-[var(--fe-lime)] transition-all duration-300",
@@ -391,12 +404,12 @@ export function SidebarNav() {
                                 />
                               )}
                               <span className="text-[12.5px]">{subItem.label}</span>
-                            </SidebarMenuSubButton>
-                          )}
-                        </SidebarMenuSubItem>
-                      ))}
-                    </SidebarMenuSub>
-                  )}
+                            </Link>
+                          </SidebarMenuSubButton>
+                        )}
+                      </SidebarMenuSubItem>
+                    ))}
+                  </SidebarMenuSub>
                 </>
               ) : item.href ? (
                 item.type === "notificationsLink" ? (

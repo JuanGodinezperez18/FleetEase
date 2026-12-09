@@ -428,6 +428,8 @@ export default function ClientsPage() {
               loading={loadingData}
               searchPlaceholder="Buscar por nombre, teléfono, vehículo..."
               noResultsText="No se encontraron clientes con los filtros aplicados."
+              tableExportLabel="Exportar tabla (Excel)"
+              tableExportFileName="tabla_clientes"
               rowSelection={rowSelection}
               setRowSelection={setRowSelection}
               mobileCardRenderer={(client) => {

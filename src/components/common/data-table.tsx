@@ -53,6 +53,7 @@ interface DataTableProps<TData, TValue> {
   searchPlaceholder?: string;
   noResultsText?: string;
   exportFileName?: string;
+  exportLabel?: string;
   rowSelection?: RowSelectionState;
   setRowSelection?: React.Dispatch<React.SetStateAction<RowSelectionState>>;
   compactMode?: boolean;
@@ -140,6 +141,7 @@ export function DataTable<TData, TValue>({
   noResultsText= "No se encontraron resultados.",
   loading = false,
   exportFileName = "data",
+  exportLabel = "Exportar",
   rowSelection = {},
   setRowSelection = () => {},
   compactMode = false,
@@ -334,7 +336,7 @@ export function DataTable<TData, TValue>({
                     className="h-11"
                 >
                     <FileDown className="mr-2 h-4 w-4" />
-                    Exportar
+                    {exportLabel}
                 </Button>
             </div>
       </div>
