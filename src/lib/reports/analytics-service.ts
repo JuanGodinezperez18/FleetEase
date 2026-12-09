@@ -15,12 +15,33 @@ export interface VehicleMetric {
   transactionsCount: number;
 }
 
+export const CLIENT_BALANCE_BANDS = {
+  none: 'Sin saldo pendiente',
+  upTo1000: 'Hasta $1,000',
+  upTo3000: 'Más de $1,000 hasta $3,000',
+  upTo5000: 'Más de $3,000 hasta $5,000',
+  over5000: 'Más de $5,000',
+  unknown: 'Saldo no disponible',
+} as const;
+
+type ClientBalanceBand = keyof typeof CLIENT_BALANCE_BANDS;
+
+function classifyClientBalance(balance: number): ClientBalanceBand {
+  if (!Number.isFinite(balance)) return 'unknown';
+  if (balance <= 0) return 'none';
+  if (balance <= 1000) return 'upTo1000';
+  if (balance <= 3000) return 'upTo3000';
+  if (balance <= 5000) return 'upTo5000';
+  return 'over5000';
+}
+
 export interface ClientMetric {
   client: Client;
   totalPayments: number;
   balance: number;
   daysSinceLastPayment: number;
-  paymentBehavior: string;
+  balanceBand: ClientBalanceBand;
+  paymentCount: number;
   transactionsCount: number;
 }
 
@@ -100,19 +121,13 @@ export class ReportAnalyticsService {
       // mezclar el saldo inicial con movimientos parciales del periodo seleccionado.
       const calculatedBalance = Number(client.balance ?? 0);
 
-      let paymentBehavior = 'N/A';
-      if (calculatedBalance <= 0) paymentBehavior = 'Excelente';
-      else if (calculatedBalance <= 1000) paymentBehavior = 'Bueno';
-      else if (calculatedBalance <= 3000) paymentBehavior = 'Regular';
-      else if (calculatedBalance <= 5000) paymentBehavior = 'Malo';
-      else paymentBehavior = 'Crítico';
-
       return {
         client,
         totalPayments,
         balance: calculatedBalance,
         daysSinceLastPayment,
-        paymentBehavior,
+        balanceBand: classifyClientBalance(calculatedBalance),
+        paymentCount: paymentRecords.length,
         transactionsCount: clientRecords.length,
       };
     }).sort((a, b) => b.totalPayments - a.totalPayments);

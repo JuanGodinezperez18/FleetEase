@@ -42,7 +42,7 @@ import {
   Line,
   CartesianGrid,
 } from 'recharts';
-import { ReportAnalyticsService } from '@/lib/reports/analytics-service';
+import { CLIENT_BALANCE_BANDS, ReportAnalyticsService, type ClientMetric } from '@/lib/reports/analytics-service';
 import { useFinancialAnalytics } from '@/hooks/use-financial-analytics';
 import { generatePDFReport, downloadPDF } from '@/lib/reports/pdf-generator';
 import { generateExcelReport, downloadExcel } from '@/lib/reports/excel-generator';
@@ -137,6 +137,38 @@ export default function ReportsPageImproved() {
     );
   }, [clientsWithBalances, financialRecords, dateRange, rangeError]);
 
+  const clientPaymentRows = useMemo(() => clientMetrics
+    .filter(metric => metric.paymentCount > 0)
+    .slice(0, 10)
+    .map(metric => ({
+      name: `${metric.client.firstname} ${metric.client.lastname}`.trim(),
+      pagos: metric.totalPayments,
+    })), [clientMetrics]);
+
+  const clientsWithPendingBalance = useMemo(() => clientMetrics
+    .filter(metric => metric.balance > 0)
+    .sort((a, b) => b.balance - a.balance)
+    .slice(0, 10)
+    .map(metric => ({
+      name: `${metric.client.firstname} ${metric.client.lastname}`.trim(),
+      saldo: metric.balance,
+    })), [clientMetrics]);
+
+  const clientBalanceDistribution = useMemo(() => {
+    const counts = new Map<ClientMetric['balanceBand'], number>();
+    for (const metric of clientMetrics) {
+      counts.set(metric.balanceBand, (counts.get(metric.balanceBand) ?? 0) + 1);
+    }
+    return (Object.keys(CLIENT_BALANCE_BANDS) as ClientMetric['balanceBand'][])
+      .map((band, index) => ({
+        band,
+        name: CLIENT_BALANCE_BANDS[band],
+        value: counts.get(band) ?? 0,
+        fill: band === 'unknown' ? '#94a3b8' : CHART_COLORS[index],
+      }))
+      .filter(entry => entry.value > 0);
+  }, [clientMetrics]);
+
   const partnerMetrics = useMemo(() => {
     if (rangeError || !dateRange?.from || !dateRange.to) return [];
     return ReportAnalyticsService.calculatePartnerMetrics(
@@ -216,7 +248,7 @@ export default function ReportsPageImproved() {
             { label: 'Clientes analizados', value: clientMetrics.length, format: 'number' },
             { label: 'Pagos registrados en el periodo', value: clientMetrics.reduce((sum, m) => sum + m.totalPayments, 0), format: 'currency' },
             { label: 'Saldo pendiente vigente', value: clientMetrics.reduce((sum, m) => sum + Math.max(0, m.balance), 0), format: 'currency' },
-            { label: 'Clientes con saldo crítico', value: clientMetrics.filter(m => m.balance > 5000).length, format: 'number' },
+            { label: 'Clientes con saldo mayor a $5,000', value: clientMetrics.filter(m => m.balance > 5000).length, format: 'number' },
           ],
         };
       case 'partner':
@@ -265,7 +297,7 @@ export default function ReportsPageImproved() {
       case 'vehicle':
         return 'Análisis de rendimiento y rentabilidad de la flota';
       case 'client':
-        return 'Análisis de comportamiento de pago y balances';
+        return 'Pagos del periodo y saldos vigentes';
       case 'partner':
         return 'Análisis de rendimiento y balance de socios';
       default:
@@ -426,7 +458,7 @@ export default function ReportsPageImproved() {
             <MetricCard title="Clientes analizados" value={clientMetrics.length} description="Clientes incluidos" icon={<BarChart3 className="h-5 w-5" strokeWidth={1.75} />} />
             <MetricCard title="Pagos registrados" value={formatCurrency(clientMetrics.reduce((sum, m) => sum + m.totalPayments, 0))} description="En el periodo seleccionado" icon={<DollarSign className="h-5 w-5" strokeWidth={1.75} />} variant="success" />
             <MetricCard title="Saldo pendiente" value={formatCurrency(clientMetrics.reduce((sum, m) => sum + Math.max(0, m.balance), 0))} description="Saldos vigentes de clientes" icon={<TrendingDown className="h-5 w-5" strokeWidth={1.75} />} variant="danger" />
-            <MetricCard title="Saldos críticos" value={clientMetrics.filter(m => m.balance > 5000).length} description="Más de $5,000 pendientes" icon={<PieChartIcon className="h-5 w-5" strokeWidth={1.75} />} />
+            <MetricCard title="Saldos mayores a $5,000" value={clientMetrics.filter(m => m.balance > 5000).length} description="Clientes con saldo vigente por encima del umbral" icon={<PieChartIcon className="h-5 w-5" strokeWidth={1.75} />} />
           </>}
           {reportType === 'partner' && <>
             <MetricCard title="Socios analizados" value={partnerMetrics.length} description="Socios incluidos" icon={<BarChart3 className="h-5 w-5" strokeWidth={1.75} />} />
@@ -537,9 +569,9 @@ export default function ReportsPageImproved() {
             ) : reportType === 'client' ? (
               <div className="grid gap-4 xl:grid-cols-2">
                 <ChartPanel title="Pagos registrados por cliente">
-                  {clientMetrics.length === 0 ? <EmptyChart message="No hay clientes para el periodo seleccionado." /> : (
+                  {clientPaymentRows.length === 0 ? <EmptyChart message="No hay pagos registrados en el periodo." /> : (
                     <ResponsiveContainer width="100%" height={300}>
-                      <BarChart data={clientMetrics.slice(0, 8).map(m => ({ name: `${m.client.firstname} ${m.client.lastname}`.trim(), pagos: m.totalPayments }))} layout="vertical" margin={{ top: 8, right: 12, left: 12, bottom: 8 }}>
+                      <BarChart data={clientPaymentRows.slice(0, 8)} layout="vertical" margin={{ top: 8, right: 12, left: 12, bottom: 8 }}>
                         <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                         <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                         <YAxis type="category" dataKey="name" width={110} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
@@ -549,17 +581,28 @@ export default function ReportsPageImproved() {
                     </ResponsiveContainer>
                   )}
                 </ChartPanel>
-                <ChartPanel title="Distribución de comportamiento de pago">
-                  {clientMetrics.length === 0 ? <EmptyChart message="No hay datos de comportamiento para mostrar." /> : (
-                    <ResponsiveContainer width="100%" height={300}>
-                      <PieChart>
-                        <Pie data={Object.entries(clientMetrics.reduce<Record<string, number>>((acc, m) => { acc[m.paymentBehavior] = (acc[m.paymentBehavior] || 0) + 1; return acc; }, {})).map(([name, value]) => ({ name, value }))} dataKey="value" nameKey="name" cx="50%" cy="48%" innerRadius={58} outerRadius={92} paddingAngle={3}>
-                          {Object.keys(clientMetrics.reduce<Record<string, number>>((acc, m) => { acc[m.paymentBehavior] = (acc[m.paymentBehavior] || 0) + 1; return acc; }, {})).map((name, index) => <Cell key={name} fill={CHART_COLORS[index % CHART_COLORS.length]} />)}
-                        </Pie>
-                        <Tooltip contentStyle={TOOLTIP_STYLE} />
-                        <Legend wrapperStyle={{ color: 'rgba(255,255,255,0.6)', fontSize: 11 }} />
-                      </PieChart>
-                    </ResponsiveContainer>
+                <ChartPanel title="Distribución por saldo vigente">
+                  {clientBalanceDistribution.length === 0 ? <EmptyChart message="No hay clientes para mostrar." hint="Agrega clientes para ver la distribución." /> : (
+                    <>
+                      <p className="text-xs text-white/60">El saldo es actual y no mide la puntualidad de los pagos.</p>
+                      <ResponsiveContainer width="100%" height={220}>
+                        <PieChart>
+                          <Pie data={clientBalanceDistribution} dataKey="value" nameKey="name" innerRadius={53} outerRadius={82} paddingAngle={3} />
+                          <Tooltip formatter={value => [value, 'Clientes']} contentStyle={TOOLTIP_STYLE} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <dl aria-label="Clientes por rango de saldo" className="space-y-2">
+                        {clientBalanceDistribution.map(entry => (
+                          <div key={entry.band} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 text-sm">
+                            <dt className="break-words text-white/75">
+                              <span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: entry.fill }} />
+                              {entry.name}
+                            </dt>
+                            <dd className="tabular-nums text-white">{entry.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </>
                   )}
                 </ChartPanel>
               </div>
@@ -658,8 +701,8 @@ export default function ReportsPageImproved() {
             ) : reportType === 'client' ? (
               <div className="grid gap-4 xl:grid-cols-2">
                 <ChartPanel title="Saldos pendientes por cliente">
-                  {clientMetrics.length === 0 ? <EmptyChart message="No hay clientes para comparar." /> : <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={clientMetrics.filter(m => m.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 10).map(m => ({ name: `${m.client.firstname} ${m.client.lastname}`.trim(), saldo: m.balance }))} layout="vertical" margin={{ top: 8, right: 12, left: 12, bottom: 8 }}>
+                  {clientsWithPendingBalance.length === 0 ? <EmptyChart message="No hay clientes con saldo pendiente." hint="Aquí se muestran los saldos vigentes mayores a $0." /> : <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={clientsWithPendingBalance} layout="vertical" margin={{ top: 8, right: 12, left: 12, bottom: 8 }}>
                       <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                       <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                       <YAxis type="category" dataKey="name" width={110} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
@@ -669,8 +712,8 @@ export default function ReportsPageImproved() {
                   </ResponsiveContainer>}
                 </ChartPanel>
                 <ChartPanel title="Pagos por cliente">
-                  {clientMetrics.length === 0 ? <EmptyChart message="No hay pagos registrados." /> : <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={clientMetrics.slice(0, 10).map(m => ({ name: `${m.client.firstname} ${m.client.lastname}`.trim(), pagos: m.totalPayments }))} layout="vertical" margin={{ top: 8, right: 12, left: 12, bottom: 8 }}>
+                  {clientPaymentRows.length === 0 ? <EmptyChart message="No hay pagos registrados en el periodo." /> : <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={clientPaymentRows} layout="vertical" margin={{ top: 8, right: 12, left: 12, bottom: 8 }}>
                       <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                       <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                       <YAxis type="category" dataKey="name" width={110} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
@@ -729,12 +772,12 @@ export default function ReportsPageImproved() {
               <MetricsList
                 title="Análisis de clientes"
                 empty="Sin datos de clientes"
-                items={clientMetrics.slice(0, 10).map((m: any) => ({
+                items={clientMetrics.slice(0, 10).map(m => ({
                   id: m.client.id,
                   primary: `${m.client.firstname} ${m.client.lastname}`,
-                  secondary: m.paymentBehavior,
+                  secondary: CLIENT_BALANCE_BANDS[m.balanceBand],
                   value: formatCurrency(m.totalPayments),
-                  meta: `Bal. ${formatCurrency(m.balance)}`,
+                  meta: `Saldo ${formatCurrency(m.balance)}`,
                   positive: m.balance <= 0,
                 }))}
               />
@@ -801,12 +844,12 @@ export default function ReportsPageImproved() {
                   empty="Sin datos"
                   items={(
                     ReportAnalyticsService.getTopClients?.(clientMetrics, 5) || clientMetrics.slice(0, 5)
-                  ).map((m: any) => ({
+                  ).map(m => ({
                     id: m.client.id,
                     primary: `${m.client.firstname} ${m.client.lastname}`,
-                    secondary: m.paymentBehavior,
+                    secondary: CLIENT_BALANCE_BANDS[m.balanceBand],
                     value: formatCurrency(m.totalPayments),
-                    meta: `Bal. ${formatCurrency(m.balance)}`,
+                    meta: `Saldo ${formatCurrency(m.balance)}`,
                     positive: m.balance <= 0,
                   }))}
                 />
@@ -864,12 +907,12 @@ function formatChartCurrency(value: number): string {
   }).format(value);
 }
 
-function EmptyChart({ message }: { message: string }) {
+function EmptyChart({ message, hint = "Prueba otro rango de fechas o revisa los movimientos asociados." }: { message: string; hint?: string }) {
   return (
     <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/10 bg-white/[0.015] px-5 text-center">
       <BarChart3 className="h-7 w-7 text-white/25" strokeWidth={1.5} />
       <p className="max-w-xs text-sm text-white/45">{message}</p>
-      <p className="text-[11px] text-white/25">Prueba otro rango de fechas o revisa los movimientos asociados.</p>
+      <p className="text-[11px] text-white/25">{hint}</p>
     </div>
   );
 }
@@ -910,7 +953,7 @@ function MetricsList({
             >
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-white/90">{item.primary}</p>
-                {item.secondary && <p className="truncate text-xs text-white/40">{item.secondary}</p>}
+                {item.secondary && <p className="break-words text-xs text-white/55">{item.secondary}</p>}
               </div>
               <div className="shrink-0 text-right">
                 <p
