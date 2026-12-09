@@ -19,7 +19,7 @@ import { useVehicleSearch } from '@/hooks/use-vehicle-search';
 import { FleetDashboard } from './components/fleet-dashboard';
 import { sanitizeAndFormatData } from '@/lib/utils';
 import { useStorage } from '@/hooks/use-storage';
-import { canAddVehicle, getVehicleLimitMessage, type PlanType } from '@/config/plans';
+import { usePlanCapacity } from '@/hooks/use-plan-capacity';
 import { VehicleMobileCard } from './components/vehicle-mobile-card';
 
 export default function VehiclesPage() {
@@ -27,7 +27,7 @@ export default function VehiclesPage() {
   const searchParams = useSearchParams();
   const {
     rawVehicles,
-    rawCompanies,
+    selectedCompanyId,
     vehicleMetrics,
     clients,
     partners,
@@ -39,8 +39,13 @@ export default function VehiclesPage() {
   } = useData();
   
   const { currentUser } = useAuth();
+  const { checkCapacity, checkingCapacity } = usePlanCapacity();
+  const companyId = currentUser?.role === 'superAdmin'
+    ? selectedCompanyId || currentUser.companyId
+    : currentUser?.companyId;
   const { uploadFile, deleteFileByUrl } = useStorage();
   const [isVehicleModalOpen, setIsVehicleModalOpen] = useState(false);
+  const [creationCompanyId, setCreationCompanyId] = useState<string | null>(null);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
@@ -49,16 +54,24 @@ export default function VehiclesPage() {
   
   const vehicleFormRef = useRef<VehicleFormHandles>(null);
 
-  const handleOpenVehicleModal = useCallback((vehicle?: Vehicle) => {
+  const handleOpenVehicleModal = useCallback(async (vehicle?: Vehicle) => {
+    if (!vehicle) {
+      if (!(await checkCapacity('vehicles', companyId))) return;
+      setCreationCompanyId(companyId ?? null);
+    }
     setEditingVehicle(vehicle || null);
     setIsVehicleModalOpen(true);
-  }, []);
+  }, [checkCapacity, companyId]);
 
+  const handledNewAction = useRef(false);
   useEffect(() => {
     const action = searchParams.get('action');
     const vehicleId = searchParams.get('vehicleId');
+    if (action !== 'new') handledNewAction.current = false;
     if (action === 'new') {
-      handleOpenVehicleModal();
+      if (!currentUser || handledNewAction.current) return;
+      handledNewAction.current = true;
+      void handleOpenVehicleModal();
       router.replace('/dashboard/vehicles', { scroll: false });
     } else if (action === 'edit' && vehicleId) {
       const vehicleToEdit = rawVehicles.find(v => v.id === vehicleId);
@@ -67,7 +80,7 @@ export default function VehiclesPage() {
         router.replace('/dashboard/vehicles', { scroll: false });
       }
     }
-  }, [searchParams, router, handleOpenVehicleModal, rawVehicles]);
+  }, [searchParams, router, handleOpenVehicleModal, rawVehicles, currentUser]);
 
   const vehiclesWithAllData = useMemo(() => {
     if (!vehicleMetrics) return rawVehicles.map(v => ({...v}));
@@ -105,22 +118,6 @@ export default function VehiclesPage() {
     const toastId = toast.loading(editingVehicle ? "Actualizando vehículo..." : "Agregando vehículo...");
 
     try {
-        if (!editingVehicle && rawCompanies && rawCompanies.length > 0) {
-            const company = rawCompanies[0];
-            const plan = (company.plan as PlanType) || 'starter';
-            const currentVehicleCount = rawVehicles.length;
-            
-            if (!canAddVehicle(plan, currentVehicleCount)) {
-                const limitMessage = getVehicleLimitMessage(plan, currentVehicleCount);
-                toast.error('Límite de vehículos alcanzado', { 
-                    id: toastId,
-                    description: limitMessage
-                });
-                setIsSubmitting(false);
-                return;
-            }
-        }
-
         const handleFileUpload = async (
             fileOrUrl: string | File | undefined | null,
             currentUrl: string | undefined,
@@ -270,7 +267,8 @@ export default function VehiclesPage() {
             </Button>
             <Button
               data-add-button="true"
-              onClick={() => handleOpenVehicleModal()}
+              onClick={() => void handleOpenVehicleModal()}
+              disabled={checkingCapacity}
               className="h-10 rounded-xl bg-[#d7ff3f] px-4 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90"
             >
               <PlusCircle className="mr-2 h-4 w-4" strokeWidth={1.75} />
@@ -311,6 +309,7 @@ export default function VehiclesPage() {
         <VehicleForm
           key={editingVehicle?.id || 'new-vehicle'}
           initialData={editingVehicle}
+          companyIdForCreation={creationCompanyId}
           onSubmit={handleVehicleFormSubmit}
           onSuccess={handleCloseVehicleModal}
           onOpenPartnerModal={handleOpenPartnerModal}

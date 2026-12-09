@@ -9,7 +9,7 @@ import * as z from 'zod';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { UserProfile, UserRole, Company, Partner } from '@/types';
-import { Form, FormField, FormItem, FormControl, FormMessage } from '@/components/ui/form';
+import { Form, FormField, FormItem, FormControl, FormLabel, FormMessage } from '@/components/ui/form';
 import { Building, Briefcase, Info, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-provider';
 import { useData } from '@/hooks/use-data';
@@ -20,6 +20,7 @@ import { AddressAutocomplete } from '@/components/common/address-autocomplete';
 import { Separator } from '@/components/ui/separator';
 
 const baseUserFormSchema = z.object({
+  password: z.string().optional(),
   name: z.string().min(2, { message: "El nombre debe tener al menos 2 caracteres." }),
   email: z.string().email({ message: "Dirección de correo electrónico inválida." }),
   phone: z.string().min(10, "El teléfono debe tener al menos 10 dígitos.").optional().or(z.literal('')),
@@ -38,6 +39,8 @@ export type UserFormValues = z.infer<typeof baseUserFormSchema>;
 interface UserFormProps {
   onSubmit: (data: UserFormValues) => void;
   initialData?: UserProfile | null;
+  creationScope?: { companyId: string | null };
+  checkCompanyCapacity?: (companyId: string) => Promise<boolean>;
   currentUserRole: UserRole;
   isSubmitting: boolean;
   onClose: () => void;
@@ -56,7 +59,7 @@ const availableRoles: { value: UserRole; label: string; description: string }[] 
 
 const commonEmailDomains = ['gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com'];
 
-export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, currentUserRole, isSubmitting, onClose }) => {
+export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, creationScope, checkCompanyCapacity, currentUserRole, isSubmitting, onClose }) => {
     
     const { currentUser } = useAuth();
     const { companies, partners } = useData();
@@ -64,6 +67,9 @@ export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, curre
 
     const userFormSchema = useMemo(() => {
         return baseUserFormSchema.superRefine((data, ctx) => {
+            if (!initialData && (!data.password || data.password.length < 8 || data.password.length > 128)) {
+                ctx.addIssue({ code: 'custom', message: 'Ingresa entre 8 y 128 caracteres.', path: ['password'] });
+            }
             if (currentUser?.role === 'superAdmin' && data.role !== 'superAdmin' && !data.companyId) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
@@ -72,7 +78,7 @@ export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, curre
                 });
             }
         });
-    }, [currentUser?.role]);
+    }, [currentUser?.role, initialData]);
     
     const defaultValues = useMemo(() => initialData ? {
         ...initialData,
@@ -93,10 +99,11 @@ export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, curre
         state: '',
         zipCode: '',
         country: 'México',
-        role: 'editor' as UserRole, // Change default to editor
-        companyId: currentUser?.companyId || null,
+        password: '',
+        role: (creationScope?.companyId === null ? 'superAdmin' : 'editor') as UserRole,
+        companyId: creationScope ? creationScope.companyId : currentUser?.companyId || null,
         partnerAccess: [],
-    }, [initialData, currentUser]);
+    }, [initialData, currentUser, creationScope]);
 
     const form = useForm<UserFormValues>({
       resolver: zodResolver(userFormSchema),
@@ -107,6 +114,9 @@ export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, curre
     const selectedRole = form.watch('role');
     const selectedCompanyId = form.watch('companyId');
     const emailValue = form.watch('email');
+    const isGlobalCreation = !isEditing && creationScope?.companyId === null;
+    const needsCapacityForEdit = (companyId: string) =>
+        initialData?.role === 'superAdmin' || companyId !== initialData?.companyId;
 
     useEffect(() => {
         const checkEmailDomain = (email: string) => {
@@ -152,7 +162,15 @@ export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, curre
                 render={({ field }) => (
                     <FormItem>
                         <Label>Empresa</Label>
-                        <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={selectedRole === 'superAdmin'}>
+                        <Select
+                            onValueChange={async (companyId) => {
+                                if (isEditing && needsCapacityForEdit(companyId) && checkCompanyCapacity
+                                    && !(await checkCompanyCapacity(companyId))) return;
+                                field.onChange(companyId);
+                            }}
+                            value={field.value ?? ''}
+                            disabled={!!creationScope || selectedRole === 'superAdmin'}
+                        >
                             <FormControl>
                                 <SelectTrigger>
                                 <SelectValue placeholder="Seleccionar empresa..." />
@@ -199,6 +217,19 @@ export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, curre
                 </FormItem>
             )}
            />
+          {!isEditing && (
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Contraseña inicial</FormLabel>
+                  <FormControl><Input type="password" autoComplete="new-password" {...field} /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
           <FormField
             control={form.control}
             name="phone"
@@ -248,7 +279,16 @@ export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, curre
             render={({ field }) => (
                 <FormItem>
                     <Label>Rol</Label>
-                    <Select onValueChange={field.onChange} value={field.value} disabled={initialData?.uid === (currentUser?.uid || '')}>
+                    <Select
+                        onValueChange={async (role) => {
+                            if (isEditing && role !== 'superAdmin' && selectedCompanyId
+                                && needsCapacityForEdit(selectedCompanyId) && checkCompanyCapacity
+                                && !(await checkCompanyCapacity(selectedCompanyId))) return;
+                            field.onChange(role);
+                        }}
+                        value={field.value}
+                        disabled={isGlobalCreation || initialData?.uid === (currentUser?.uid || '')}
+                    >
                         <FormControl>
                             <SelectTrigger>
                                 <SelectValue placeholder="Seleccionar rol..." />
@@ -256,7 +296,7 @@ export const UserForm: React.FC<UserFormProps> = ({ onSubmit, initialData, curre
                         </FormControl>
                         <SelectContent>
                             {availableRoles
-                                .filter(r => currentUserRole === 'superAdmin' || r.value !== 'superAdmin')
+                                .filter(r => isGlobalCreation ? r.value === 'superAdmin' : r.value !== 'superAdmin' || (isEditing && currentUserRole === 'superAdmin'))
                                 .map(roleOption => (
                                     <SelectItem 
                                         key={roleOption.value} 

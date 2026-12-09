@@ -23,7 +23,9 @@ import { useUserSearch } from './components/user-search';
 import { toast as sonnerToast } from 'sonner';
 import { getColumns } from './columns';
 import type { ColumnDef } from '@tanstack/react-table';
-import { canAddUser, getUserLimitMessage, type PlanType } from '@/config/plans';
+import { usePlanCapacity } from '@/hooks/use-plan-capacity';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getSessionToken } from '@/lib/auth';
 import {
   MoreHorizontal,
@@ -135,6 +137,10 @@ export default function UsersPage() {
   const { companies = [], partners = [], loadingData, financialRecords = [] } = useData();
   const { currentUser: authCurrentUser } = useAuth();
   const { toast } = useToast();
+  const { checkCapacity, checkingCapacity } = usePlanCapacity();
+  const [choosingScope, setChoosingScope] = useState(false);
+  const [scopeSelection, setScopeSelection] = useState('');
+  const [creationScope, setCreationScope] = useState<{ companyId: string | null }>();
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
@@ -194,9 +200,27 @@ export default function UsersPage() {
     totalResults,
   } = useUserSearch(usersWithMetrics);
 
+  const openNewUser = useCallback(async (companyId: string | null) => {
+    const isGlobal = authCurrentUser?.role === 'superAdmin' && companyId === null;
+    if (!isGlobal && !(await checkCapacity('users', companyId))) return;
+    setCreationScope({ companyId });
+    setChoosingScope(false);
+    setEditingUser(null);
+    setIsModalOpen(true);
+  }, [authCurrentUser?.role, checkCapacity]);
+
   const handleOpenModal = useCallback(
     (user?: UserProfile) => {
-      if (user && user.uid === authCurrentUser?.uid) {
+      if (!user) {
+        if (authCurrentUser?.role === 'superAdmin') {
+          setScopeSelection('');
+          setChoosingScope(true);
+        } else {
+          void openNewUser(authCurrentUser?.companyId ?? null);
+        }
+        return;
+      }
+      if (user.uid === authCurrentUser?.uid) {
         toast({
           title: 'Editar perfil',
           description: 'Para editar tu propio perfil, ve a Configuración.',
@@ -204,11 +228,11 @@ export default function UsersPage() {
         });
         return;
       }
-      const fullUser = user ? users.find(u => u.uid === user.uid) : null;
-      setEditingUser(fullUser || null);
+      setCreationScope(undefined);
+      setEditingUser(users.find(u => u.uid === user.uid) ?? user);
       setIsModalOpen(true);
     },
-    [authCurrentUser?.uid, toast, users]
+    [authCurrentUser?.companyId, authCurrentUser?.role, authCurrentUser?.uid, openNewUser, toast, users]
   );
 
   const handleCloseModal = useCallback(() => {
@@ -263,16 +287,6 @@ export default function UsersPage() {
           throw new Error('No tienes permisos para crear usuarios con este rol.');
         }
 
-        if (companies && companies.length > 0) {
-          const company = companies[0];
-          const plan = (company.plan as PlanType) || 'starter';
-          const currentUsersCount = users.filter(u => !u.isDeleted && u.role !== 'superAdmin').length;
-
-          if (!canAddUser(plan, currentUsersCount)) {
-            throw new Error(getUserLimitMessage(plan, currentUsersCount));
-          }
-        }
-
         const token = await getSessionToken();
         if (!token) throw new Error('Sesión no válida. Vuelve a iniciar sesión.');
         const response = await fetch('/api/admin/users/create', {
@@ -283,9 +297,9 @@ export default function UsersPage() {
           },
           body: JSON.stringify({
             email: data.email,
-            password: 'password' in data && typeof data.password === 'string' ? data.password : undefined,
+            password: data.password,
             name: data.name,
-            phone: data.phone,
+            phone: data.phone || undefined,
             role: data.role,
             companyId: data.role === 'superAdmin' ? null : data.companyId || authCurrentUser?.companyId,
             partnerAccess: data.role === 'viewer' ? data.partnerAccess || [] : [],
@@ -502,6 +516,7 @@ export default function UsersPage() {
             </Button>
             <Button
               onClick={() => handleOpenModal()}
+              disabled={checkingCapacity}
               className="h-11 rounded-xl bg-[#d7ff3f] text-xs font-semibold text-black hover:bg-[#c8f02e]"
             >
               <PlusCircle className="mr-1.5 h-4 w-4" strokeWidth={1.75} />
@@ -536,6 +551,37 @@ export default function UsersPage() {
       </div>
 
       <FormModal
+        isOpen={choosingScope}
+        onClose={() => { if (!checkingCapacity) setChoosingScope(false); }}
+        title="Agregar usuario"
+        description="Elige la empresa para comprobar su cupo antes de llenar los datos."
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label id="new-user-scope-label">Empresa o acceso global</Label>
+            <Select value={scopeSelection} onValueChange={setScopeSelection} disabled={checkingCapacity}>
+              <SelectTrigger aria-labelledby="new-user-scope-label">
+                <SelectValue placeholder="Selecciona una opción" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="global">Super Admin (sin empresa)</SelectItem>
+                {companies.filter(company => !company.isDeleted).map(company => (
+                  <SelectItem key={company.id} value={company.id}>{company.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            type="button"
+            disabled={!scopeSelection || checkingCapacity}
+            onClick={() => void openNewUser(scopeSelection === 'global' ? null : scopeSelection)}
+          >
+            {checkingCapacity ? 'Comprobando cupo…' : 'Continuar'}
+          </Button>
+        </div>
+      </FormModal>
+
+      <FormModal
         isOpen={isModalOpen}
         onClose={handleCloseModal}
         title={editingUser ? 'Editar usuario' : 'Agregar usuario'}
@@ -546,7 +592,9 @@ export default function UsersPage() {
         }
       >
         <UserForm
-          key={editingUser?.uid || 'new-user'}
+          key={editingUser?.uid || `new-user-${creationScope?.companyId ?? 'global'}`}
+          creationScope={creationScope}
+          checkCompanyCapacity={companyId => checkCapacity('users', companyId)}
           onSubmit={handleSubmit}
           initialData={editingUser}
           currentUserRole={authCurrentUser?.role || 'viewer'}
