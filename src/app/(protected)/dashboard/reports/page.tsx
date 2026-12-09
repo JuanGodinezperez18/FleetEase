@@ -464,7 +464,7 @@ export default function ReportsPageImproved() {
                     <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                     <XAxis dataKey="name" interval={0} tickFormatter={(name: string) => name === 'Gastos operativos' ? 'Gastos' : name} tick={{ fill: 'rgba(255,255,255,0.72)', fontSize: 12 }} />
                     <YAxis tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.65)', fontSize: 10 }} width={58} />
-                    <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                    <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                     <Bar dataKey="value" name="Monto" radius={[8, 8, 0, 0]}>
                       {chartData.map((entry, index) => (
                         <Cell key={index} fill={entry.color} />
@@ -493,7 +493,7 @@ export default function ReportsPageImproved() {
                       width={100}
                       tick={{ fill: 'rgba(255,255,255,0.45)', fontSize: 11 }}
                     />
-                    <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                    <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                     <Bar dataKey="value" radius={[0, 8, 8, 0]}>
                       {categoryChartData.map((_, index) => (
                         <Cell key={index} fill={CHART_COLORS[index % CHART_COLORS.length]} />
@@ -512,7 +512,7 @@ export default function ReportsPageImproved() {
                         <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                         <XAxis dataKey="name" tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} angle={-18} textAnchor="end" interval={0} height={54} />
                         <YAxis tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} width={82} />
-                        <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                        <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                         <Legend wrapperStyle={{ color: 'rgba(255,255,255,0.6)', fontSize: 11 }} />
                         <Bar dataKey="ingresos" name="Ingresos" fill="#a3e635" radius={[5, 5, 0, 0]} />
                         <Bar dataKey="gastos" name="Gastos" fill="#fb7185" radius={[5, 5, 0, 0]} />
@@ -527,7 +527,7 @@ export default function ReportsPageImproved() {
                         <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                         <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                         <YAxis type="category" dataKey="name" width={95} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
-                        <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                        <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                         <Bar dataKey="beneficio" name="Beneficio neto" radius={[0, 6, 6, 0]} fill="#d7ff3f" />
                       </BarChart>
                     </ResponsiveContainer>
@@ -543,7 +543,7 @@ export default function ReportsPageImproved() {
                         <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                         <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                         <YAxis type="category" dataKey="name" width={110} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
-                        <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                        <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                         <Bar dataKey="pagos" name="Pagos" fill="#a3e635" radius={[0, 6, 6, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
@@ -572,7 +572,7 @@ export default function ReportsPageImproved() {
                         <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                         <XAxis dataKey="name" tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} angle={-18} textAnchor="end" interval={0} height={54} />
                         <YAxis tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} width={82} />
-                        <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                        <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                         <Bar dataKey="ingresos" name="Ingresos" fill="#a3e635" radius={[5, 5, 0, 0]} />
                         <Bar dataKey="gastos" name="Gastos" fill="#fb7185" radius={[5, 5, 0, 0]} />
                       </BarChart>
@@ -606,7 +606,7 @@ export default function ReportsPageImproved() {
                     <CartesianGrid stroke="rgba(255,255,255,0.06)" />
                     <XAxis dataKey="month" minTickGap={16} tick={{ fill: 'rgba(255,255,255,0.72)', fontSize: 11 }} />
                     <YAxis width={54} tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.65)', fontSize: 10 }} />
-                    <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                    <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                     <Legend wrapperStyle={{ color: 'rgba(255,255,255,0.72)', fontSize: 11 }} />
                     <Line type="monotone" dataKey="income" stroke="#d7ff3f" strokeWidth={2} name="Ingresos" dot={monthlyTrends.length === 1} />
                     <Line type="monotone" dataKey="expenses" stroke="#fb7185" strokeWidth={2} name="Gastos" dot={monthlyTrends.length === 1} strokeDasharray="5 3" />
@@ -638,7 +638,7 @@ export default function ReportsPageImproved() {
                       <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                       <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                       <YAxis type="category" dataKey="name" width={100} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
-                      <Tooltip formatter={(v: number, name: string) => name === 'margen' ? `${v.toFixed(1)}%` : formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                      <Tooltip formatter={(v, name) => name === 'margen' && typeof v === 'number' ? v.toFixed(1) + '%' : formatTooltipCurrency(v)} contentStyle={TOOLTIP_STYLE} />
                       <Bar dataKey="beneficio" name="Beneficio neto" radius={[0, 6, 6, 0]} fill="#d7ff3f" />
                     </BarChart>
                   </ResponsiveContainer>}
@@ -663,7 +663,7 @@ export default function ReportsPageImproved() {
                       <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                       <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                       <YAxis type="category" dataKey="name" width={110} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
-                      <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                      <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                       <Bar dataKey="saldo" name="Saldo vigente" fill="#fb7185" radius={[0, 6, 6, 0]} />
                     </BarChart>
                   </ResponsiveContainer>}
@@ -674,7 +674,7 @@ export default function ReportsPageImproved() {
                       <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                       <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                       <YAxis type="category" dataKey="name" width={110} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
-                      <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                      <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                       <Bar dataKey="pagos" name="Pagos del periodo" fill="#38bdf8" radius={[0, 6, 6, 0]} />
                     </BarChart>
                   </ResponsiveContainer>}
@@ -688,7 +688,7 @@ export default function ReportsPageImproved() {
                       <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
                       <XAxis type="number" tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} />
                       <YAxis type="category" dataKey="name" width={110} tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} />
-                      <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                      <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                       <Bar dataKey="balance" name="Balance neto" radius={[0, 6, 6, 0]} fill="#d7ff3f" />
                     </BarChart>
                   </ResponsiveContainer>}
@@ -699,7 +699,7 @@ export default function ReportsPageImproved() {
                       <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                       <XAxis dataKey="name" tick={{ fill: 'rgba(255,255,255,0.55)', fontSize: 10 }} angle={-18} textAnchor="end" interval={0} height={54} />
                       <YAxis tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} width={82} />
-                      <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                      <Tooltip formatter={formatTooltipCurrency} contentStyle={TOOLTIP_STYLE} />
                       <Legend wrapperStyle={{ color: 'rgba(255,255,255,0.6)', fontSize: 11 }} />
                       <Bar dataKey="ingresos" name="Ingresos" fill="#a3e635" radius={[5, 5, 0, 0]} />
                       <Bar dataKey="gastos" name="Gastos" fill="#fb7185" radius={[5, 5, 0, 0]} />
@@ -848,6 +848,11 @@ export default function ReportsPageImproved() {
       </div>
     </div>
   );
+}
+
+function formatTooltipCurrency(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value)) return formatCurrency(value);
+  return 'N/D';
 }
 
 function formatChartCurrency(value: number): string {

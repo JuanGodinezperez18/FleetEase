@@ -288,9 +288,15 @@ const ExpenseCategoriesChart = ({ analytics }: { analytics: FinancialAnalytics }
     () => analytics.expenseCategories.slice(0, 8).map(cat => ({ name: cat.name, value: cat.value })),
     [analytics.expenseCategories]
   );
-  const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
-  const onEnter = useCallback((_: any, index: number) => setActiveIndex(index), []);
-  const onLeave = useCallback(() => setActiveIndex(undefined), []);
+  const [hoveredIndex, setHoveredIndex] = useState<number>();
+  const [selectedIndex, setSelectedIndex] = useState<number>();
+  const activeIndex = hoveredIndex ?? selectedIndex;
+  const onEnter = useCallback((_: unknown, index: number) => setHoveredIndex(index), []);
+  const onLeave = useCallback(() => setHoveredIndex(undefined), []);
+  const toggleSelection = useCallback((index: number) => {
+    setHoveredIndex(undefined);
+    setSelectedIndex(previous => previous === index ? undefined : index);
+  }, []);
 
   const chartKey = useMemo(() => chartData.map(d => d.value).join("-"), [chartData]);
   const total = useMemo(() => chartData.reduce((s, d) => s + d.value, 0), [chartData]);
@@ -315,11 +321,10 @@ const ExpenseCategoriesChart = ({ analytics }: { analytics: FinancialAnalytics }
                 isAnimationActive
                 animationDuration={950}
                 animationEasing="ease-out"
-                activeIndex={activeIndex}
-                activeShape={renderActiveShape}
+                shape={sector => sector.index === activeIndex ? renderActiveShape(sector) : <Sector {...sector} />}
                 onMouseEnter={onEnter}
                 onMouseLeave={onLeave}
-                onClick={onEnter}
+                onClick={(_, index) => toggleSelection(index)}
               >
                 {chartData.map((_, index) => (
                   <Cell
@@ -352,7 +357,8 @@ const ExpenseCategoriesChart = ({ analytics }: { analytics: FinancialAnalytics }
             <button
               key={item.name}
               type="button"
-              onClick={() => setActiveIndex(i => (i === index ? undefined : index))}
+              onClick={() => toggleSelection(index)}
+              aria-pressed={selectedIndex === index}
               className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] transition-colors ${
                 activeIndex === index ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70"
               }`}

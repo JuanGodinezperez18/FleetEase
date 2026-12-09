@@ -238,19 +238,22 @@ export function DashboardChartCard({
     }
   })();
 
-  const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
+  const [hoveredIndex, setHoveredIndex] = useState<number>();
+  const [selectedIndex, setSelectedIndex] = useState<number>();
+  const activeIndex = hoveredIndex ?? selectedIndex;
 
   const onPieEnter = useCallback((_: unknown, index: number) => {
-    setActiveIndex(index);
+    setHoveredIndex(index);
   }, []);
 
   const onPieLeave = useCallback(() => {
-    setActiveIndex(undefined);
+    setHoveredIndex(undefined);
   }, []);
 
   const onLegendToggle = useCallback(
     (index: number, name: string) => {
-      setActiveIndex(prev => (prev === index ? undefined : index));
+      setHoveredIndex(undefined);
+      setSelectedIndex(prev => (prev === index ? undefined : index));
       onSegmentClick?.(name);
     },
     [onSegmentClick]
@@ -276,7 +279,7 @@ export function DashboardChartCard({
     <article
       onClick={onClick}
       onKeyDown={event => {
-        if (onClick && (event.key === 'Enter' || event.key === ' ')) {
+        if (event.target === event.currentTarget && onClick && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           onClick();
         }
@@ -384,15 +387,13 @@ export function DashboardChartCard({
                   animationDuration={950}
                   animationEasing="ease-out"
                   animationBegin={60}
-                  activeIndex={activeIndex}
-                  activeShape={renderActiveShape}
+                  shape={sector => sector.index === activeIndex ? renderActiveShape(sector) : <Sector {...sector} />}
                   onMouseEnter={onPieEnter}
                   onMouseLeave={onPieLeave}
                   onClick={(data: any, index: number, event: any) => {
                     event?.stopPropagation?.();
                     const name = data?.name ?? chart.data[index]?.name;
-                    setActiveIndex(index);
-                    if (name) onSegmentClick?.(name);
+                    if (name) onLegendToggle(index, name);
                   }}
                 >
                   {chart.data.map((item, index) => (
@@ -434,6 +435,7 @@ export function DashboardChartCard({
               <button
                 key={item.name}
                 type="button"
+                aria-pressed={chart.kind === 'pie' ? selectedIndex === index : undefined}
                 onClick={e => {
                   e.stopPropagation();
                   if (chart.kind === 'pie') onLegendToggle(index, item.name);
