@@ -2,7 +2,7 @@ import { buildMonthlyReportTrends } from '@/lib/reports/monthly-trends';
 import type { FinancialRecord } from '@/types';
 
 const item = (id: string, date: string, amount: number, type: FinancialRecord['type'] = 'income', category = 'Renta semanal'): FinancialRecord => ({
-  id, date, amount, type, category, isDeleted: false, createdAt: date, description: 'QA',
+  id, date, amount, type, category, categoryId: 'qa', isDeleted: false, createdAt: date, description: 'QA',
 });
 
 test('agrupa solo el rango completo, incluida la última fecha, sin contaminar los meses parciales', () => {
