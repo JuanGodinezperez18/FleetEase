@@ -130,6 +130,27 @@ function getAssignmentBusinessDateKey(assignedAt: string): string | null {
   return getBusinessDateKey(assignedDate);
 }
 
+/**
+ * All real assignments overlapping a business calendar day. Unlike the
+ * single-assignment lookup, this keeps every candidate for fine attribution.
+ */
+export function findAssignmentsOnBusinessDay(
+  logs: AssignmentLogLike[], vehicleId: string, day: string
+): AssignmentLogLike[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
+  return logs.filter(log => {
+    if (log.vehicleId !== vehicleId || !log.clientId) return false;
+    const start = getAssignmentBusinessDateKey(log.assignedAt);
+    if (!start || start > day) return false;
+    if (!log.unassignedAt) return true;
+    // End is exclusive: a handoff at midnight doesn't cover the new day.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(log.unassignedAt)) return log.unassignedAt > day;
+    const end = new Date(log.unassignedAt).getTime();
+    const startTime = new Date(log.assignedAt).getTime();
+    return Number.isFinite(end) && end > startTime && getBusinessDateKey(new Date(end - 1)) >= day;
+  });
+}
+
 export function isAssignmentDateInFuture(assignedAt: string, now = new Date()): boolean {
   const assignedDateKey = getAssignmentBusinessDateKey(assignedAt);
   return assignedDateKey !== null && assignedDateKey > getBusinessDateKey(now);

@@ -8,6 +8,7 @@
  */
 import {
   findAssignmentAtDate,
+  findAssignmentsOnBusinessDay,
   buildAssignmentLogPayload,
   findOpenAssignments,
   checkVehicleAssignmentAvailability,
@@ -193,4 +194,14 @@ describe('assignment date rules', () => {
     expect(isDateOnOrAfter('2026-11-02', '2026-11-02')).toBe(true);
     expect(isDateOnOrAfter('2026-11-01', '2026-11-02')).toBe(false);
   });
+});
+
+it('distingue un cambio de cliente a medianoche de Monterrey', () => {
+  const vehicleId = 'vehicle-qa';
+  const logs = [
+    { id: 'one', clientId: 'one', vehicleId, assignedAt: '2026-12-08T15:00:00Z', unassignedAt: '2026-12-09T06:00:00Z' },
+    { id: 'two', clientId: 'two', vehicleId, assignedAt: '2026-12-09T06:00:00Z' },
+  ];
+  expect(findAssignmentsOnBusinessDay(logs, vehicleId, '2026-12-08').map(row => row.clientId)).toEqual(['one']);
+  expect(findAssignmentsOnBusinessDay(logs, vehicleId, '2026-12-09').map(row => row.clientId)).toEqual(['two']);
 });

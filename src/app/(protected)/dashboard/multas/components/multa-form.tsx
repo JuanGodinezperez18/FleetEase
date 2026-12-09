@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { useFinances } from "@/contexts/providers/finances-provider";
 import { useVehicles } from "@/contexts/providers/vehicles-provider";
@@ -15,6 +15,8 @@ import { toast } from "sonner";
 import { Loader2, AlertTriangle, CheckCircle } from "lucide-react";
 import type { Multa } from "@/types";
 import { cn } from "@/lib/utils";
+import { findAssignmentsOnBusinessDay, getBusinessDateKey } from "@/lib/vehicle-assignment";
+import { isFinancialDateNotInFuture } from "@/lib/financial-date-validation";
 
 interface MultaFormProps {
   multa?: Multa | null;
@@ -43,7 +45,7 @@ export function MultaForm({ multa, onClose }: MultaFormProps) {
   const { addMulta, updateMulta } = useFinances();
   const { currentUser } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [assignedClient, setAssignedClient] = useState<{ id: string; name: string; auto: boolean } | null>(null);
+  const [responsibleChoice, setResponsibleChoice] = useState<{ key: string; id: string } | null>(null);
 
   const {
     register,
@@ -76,70 +78,39 @@ export function MultaForm({ multa, onClose }: MultaFormProps) {
   const importe = watch("importe");
   const recargos = watch("recargos");
   const currentStatus = watch("status");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getBusinessDateKey(new Date());
+  const validFineDate = isFinancialDateNotInFuture(fechaInfraccion || "", today);
 
   const activeVehicles = useMemo(
     () => vehicles.filter(v => !v.isDeleted && v.status !== "sold"),
     [vehicles]
   );
 
-  useEffect(() => {
-    if (!selectedVehicleId || !fechaInfraccion) {
-      setAssignedClient(null);
-      return;
-    }
+  const responsibleKey = JSON.stringify([selectedVehicleId, fechaInfraccion]);
+  const responsibleCandidates = useMemo(() => {
+    if (!selectedVehicleId || !validFineDate) return [];
+    const sameVehicle = vehicleAssignmentLogs.filter(log => log.vehicleId === selectedVehicleId);
+    // Legacy accounts without a log may have the current assignment
+    // saved on the client. Don't use this fallback to override history.
+    const logs = sameVehicle.length ? sameVehicle : clients.flatMap(client =>
+      client.assignedVehicleId === selectedVehicleId && client.status === "active" && client.vehicleAssignedAt
+        ? [{ id: client.id, clientId: client.id, vehicleId: selectedVehicleId, assignedAt: client.vehicleAssignedAt }]
+        : []);
+    const matchingIds = new Set(findAssignmentsOnBusinessDay(logs, selectedVehicleId, fechaInfraccion).map(log => log.clientId));
+    return clients.filter(client => !client.isDeleted && matchingIds.has(client.id))
+      .map(client => ({ id: client.id, name: `${client.firstname} ${client.lastname}`.trim() }));
+  }, [selectedVehicleId, validFineDate, fechaInfraccion, vehicleAssignmentLogs, clients]);
 
-    const infraccionDate = new Date(fechaInfraccion).getTime();
-    let foundClient: { id: string; name: string; auto: boolean } | null = null;
-
-    const assignments = vehicleAssignmentLogs
-      .filter(log => log.vehicleId === selectedVehicleId)
-      .sort((a, b) => new Date(a.assignedAt).getTime() - new Date(b.assignedAt).getTime());
-
-    const activeAssignment = assignments.find(log => {
-      const assignedAt = new Date(log.assignedAt).getTime();
-      const unassignedAt = log.unassignedAt ? new Date(log.unassignedAt).getTime() : Date.now();
-      return infraccionDate >= assignedAt && infraccionDate <= unassignedAt;
-    });
-
-    if (activeAssignment && activeAssignment.clientId) {
-      const client = clients.find(c => c.id === activeAssignment.clientId);
-      if (client) {
-        foundClient = {
-          id: client.id,
-          name: `${client.firstname} ${client.lastname}`,
-          auto: true,
-        };
-      }
-    }
-
-    if (!foundClient) {
-      const clientsWithVehicle = clients.filter(
-        c =>
-          c.assignedVehicleId === selectedVehicleId &&
-          !c.isDeleted &&
-          c.status === "active" &&
-          c.vehicleAssignedAt
-      );
-
-      const eligibleClients = clientsWithVehicle
-        .filter(c => new Date(c.vehicleAssignedAt!).getTime() <= infraccionDate)
-        .sort(
-          (a, b) => new Date(b.vehicleAssignedAt!).getTime() - new Date(a.vehicleAssignedAt!).getTime()
-        );
-
-      if (eligibleClients.length > 0) {
-        const client = eligibleClients[0];
-        foundClient = {
-          id: client.id,
-          name: `${client.firstname} ${client.lastname}`,
-          auto: true,
-        };
-      }
-    }
-
-    setAssignedClient(foundClient);
-  }, [selectedVehicleId, fechaInfraccion, vehicleAssignmentLogs, clients]);
+  const unchangedExisting = validFineDate && multa && multa.vehicleId === selectedVehicleId
+    && multa.fechaInfraccion === fechaInfraccion && multa.clientId ? multa : null;
+  const existingClient = unchangedExisting ? clients.find(client => client.id === unchangedExisting.clientId) : null;
+  const manualClient = responsibleChoice?.key === responsibleKey
+    ? responsibleCandidates.find(client => client.id === responsibleChoice.id) : null;
+  const assignedClient = unchangedExisting
+    ? { id: unchangedExisting.clientId, name: existingClient ? `${existingClient.firstname} ${existingClient.lastname}`.trim() : "Cliente ya registrado", auto: Boolean(unchangedExisting.asignadoAutomaticamente) }
+    : responsibleCandidates.length === 1 ? { ...responsibleCandidates[0], auto: true }
+    : manualClient ? { ...manualClient, auto: false } : null;
+  const needsChoice = !unchangedExisting && responsibleCandidates.length > 1;
 
   const total = Number(importe || 0) + Number(recargos || 0);
 
@@ -154,7 +125,7 @@ export function MultaForm({ multa, onClose }: MultaFormProps) {
         return;
       }
 
-      if (!data.fechaInfraccion || data.fechaInfraccion > today) {
+      if (!isFinancialDateNotInFuture(data.fechaInfraccion)) {
         toast.error("La fecha de infracción no puede ser futura.");
         return;
       }
@@ -248,7 +219,7 @@ export function MultaForm({ multa, onClose }: MultaFormProps) {
         </Label>
         <Select
           value={watch("vehicleId") || ""}
-          onValueChange={value => setValue("vehicleId", value)}
+          onValueChange={value => { setResponsibleChoice(null); setValue("vehicleId", value); }}
           disabled={!!multa}
         >
           <SelectTrigger className={inputClass}>
@@ -265,7 +236,7 @@ export function MultaForm({ multa, onClose }: MultaFormProps) {
         {errors.vehicleId && <p className="text-xs text-[var(--fe-danger)]">{errors.vehicleId.message}</p>}
       </div>
 
-      {selectedVehicleId && fechaInfraccion && (
+      {selectedVehicleId && validFineDate && (
         <div
           className={cn(
             "flex items-start gap-3 rounded-[16px] border p-3 text-sm",
@@ -274,7 +245,18 @@ export function MultaForm({ multa, onClose }: MultaFormProps) {
               : "border-amber-400/25 bg-amber-400/[0.06] text-amber-200"
           )}
         >
-          {assignedClient ? (
+          {needsChoice ? (
+            <div className="w-full space-y-2">
+              <p>El vehículo tuvo más de un cliente ese día. Revisa la hora de la infracción y elige al responsable.</p>
+              <Label htmlFor="fine-responsible">Cliente responsable *</Label>
+              <Select value={manualClient?.id || ""} onValueChange={id => setResponsibleChoice({ key: responsibleKey, id })}>
+                <SelectTrigger id="fine-responsible"><SelectValue placeholder="Selecciona al cliente responsable" /></SelectTrigger>
+                <SelectContent>
+                  {responsibleCandidates.map(client => <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : assignedClient ? (
             <>
               <CheckCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
               <span>
@@ -309,7 +291,8 @@ export function MultaForm({ multa, onClose }: MultaFormProps) {
             max={today}
             {...register("fechaInfraccion", {
               required: "La fecha es requerida",
-              validate: value => !value || value <= today || "La fecha de infracción no puede ser futura.",
+              validate: value => isFinancialDateNotInFuture(value, today) || "La fecha de infracción no puede ser futura.",
+              onChange: () => setResponsibleChoice(null),
             })}
             onFocus={e => e.currentTarget.select()}
             className={inputClass}
@@ -458,7 +441,7 @@ export function MultaForm({ multa, onClose }: MultaFormProps) {
         </Button>
         <Button
           type="submit"
-          disabled={loading || !assignedClient}
+          disabled={loading || !assignedClient || !validFineDate}
           className="font-semibold disabled:opacity-50"
         >
           {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" strokeWidth={1.75} />}
