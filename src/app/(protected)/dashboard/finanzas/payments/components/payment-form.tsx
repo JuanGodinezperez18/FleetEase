@@ -219,6 +219,11 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
     .sort((a, b) => a.paymentNumber - b.paymentNumber) : [], [selectedCredit, creditPaymentSchedules]);
   const selectedPartner = useMemo(() => kind === "partner_payment" ? partners.find(p => p.id === entityId && !p.isDeleted) : null, [partners, entityId, kind]);
   const selectedTarget = targets.find(r => r.id === targetId);
+  const finePaymentBlock = kind !== "multa_payment" ? null
+    : !entityId ? "Selecciona un cliente para consultar sus multas pendientes."
+    : !targets.length ? "No hay multas con saldo pendiente para este cliente en la fecha seleccionada."
+    : !selectedTarget ? "Selecciona una multa pendiente antes de ingresar el importe."
+    : null;
   const selectedSupplierPayable = kind === "supplier_payment" ? supplierPayables.find(r => r.id === targetId) : null;
   const supplierPaymentBlock = kind !== "supplier_payment" ? null
     : !entityId ? "Selecciona un proveedor para ver sus compras pendientes."
@@ -274,7 +279,8 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
         if (numericAmount > (depositAvailableByClient.get(entityId) || 0) + 0.009) return toast.error(`La devolución no puede exceder el depósito disponible de ${formatCurrency(depositAvailableByClient.get(entityId) || 0)}.`);
       } else {
         if (!paymentCategory) return toast.error(`No existe una categoría configurada para ${PAYMENT_KINDS.find(k => k.value === kind)?.label}.`);
-        if ((kind === "client_payment" || kind === "multa_payment" || kind === "supplier_payment") && !targetId) return toast.error(kind === "supplier_payment" ? "Selecciona la compra o factura pendiente a la que se aplicará el pago." : "Selecciona el registro al que se aplicará el pago.");
+        if (finePaymentBlock) return toast.error(finePaymentBlock);
+        if ((kind === "client_payment" || kind === "supplier_payment") && !targetId) return toast.error(kind === "supplier_payment" ? "Selecciona la compra o factura pendiente a la que se aplicará el pago." : "Selecciona el registro al que se aplicará el pago.");
         if (kind === "partner_payment" && numericAmount > partnerBalance + 0.009) return toast.error(`El pago no puede exceder el balance disponible del socio de ${formatCurrency(Math.max(0, partnerBalance))}.`);
         if (!pendingCreditRequestId && kind !== "partner_payment" && kind !== "client_payment" && maxAmount > 0 && numericAmount > maxAmount + 0.009) return toast.error(`El pago no puede exceder el máximo aplicable de ${formatCurrency(maxAmount)}.`);
         // client_payment: el exceso se aplica en cascada a las siguientes facturas vencidas (RPC).
@@ -464,7 +470,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                         ? "Cliente"
                         : "Proveedor"}
                     </Label>
-                    <Select value={entityId} onValueChange={v => { setEntityId(v); setTargetId(""); if (kind === "supplier_payment") setAmount(""); }}>
+                    <Select value={entityId} onValueChange={v => { setEntityId(v); setTargetId(""); if (kind === "supplier_payment" || kind === "multa_payment") setAmount(""); }}>
                       <SelectTrigger aria-label={kind === "client_payment" || kind === "security_deposit_refund" || kind === "multa_payment" ? "Cliente" : kind === "credit_payment" ? "Crédito / Cliente" : kind === "partner_payment" ? "Socio" : "Proveedor"} className="border-white/10 bg-white/[0.03] text-white">
                         <SelectValue placeholder="Seleccionar..." />
                       </SelectTrigger>
@@ -555,7 +561,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                         disabled={!entityId || targets.length === 0}
                       >
                         <SelectTrigger aria-label={kind === "multa_payment" ? "Multa pendiente" : "Cargo pendiente"} className="border-white/10 bg-white/[0.03] text-white">
-                          <SelectValue placeholder={kind === "multa_payment" ? (targets.length ? "Seleccionar multa pendiente..." : "Este cliente no tiene multas pendientes") : "Seleccionar cargo pendiente..."} />
+                          <SelectValue placeholder={kind === "multa_payment" ? "Seleccionar multa pendiente..." : "Seleccionar cargo pendiente..."} />
                         </SelectTrigger>
                         <SelectContent>
                           {targets.map(r => (
@@ -565,8 +571,8 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                           ))}
                         </SelectContent>
                       </Select>
-                      {kind === "multa_payment" && entityId && targets.length === 0 && (
-                        <p className="text-xs text-white/35">No hay multas con saldo pendiente para este cliente.</p>
+                      {finePaymentBlock && (
+                        <p role="status" className="text-sm text-amber-200">{finePaymentBlock}</p>
                       )}
                     </div>
                   )}
@@ -628,7 +634,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                         setAmount(raw);
                       }}
                       placeholder="0.00"
-                      disabled={Boolean(supplierPaymentBlock)}
+                      disabled={Boolean(supplierPaymentBlock || finePaymentBlock)}
                       className="border-white/10 bg-white/[0.03] text-white"
                     />
                   </div>
@@ -702,7 +708,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                   <div className="md:col-span-2 sticky bottom-0 z-10 -mx-1 flex justify-end border-t border-[var(--fe-border)] bg-[var(--fe-surface)] px-1 pt-3 pb-1">
                     <Button
                       onClick={() => void savePayment()}
-                      disabled={saving || depositBlocked || Boolean(supplierPaymentBlock)}
+                      disabled={saving || depositBlocked || Boolean(supplierPaymentBlock || finePaymentBlock)}
                       className="h-11 rounded-xl bg-[#d7ff3f] px-5 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90 disabled:opacity-60"
                     >
                       {saving ? (

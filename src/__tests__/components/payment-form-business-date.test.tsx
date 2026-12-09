@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 
 const mockRpc = jest.fn();
 const mockSupplierData: Record<string, unknown[]> = {};
-const mockData = { financialRecords: [], financialCategories: [] as Array<Record<string, unknown>>, clients: [] as Array<Record<string, unknown>>, partners: [], credits: [] as Array<Record<string, unknown>>, creditPaymentSchedules: [], selectedCompanyId: 'qa', refreshData: jest.fn() };
+const mockData = { financialRecords: [] as Array<Record<string, unknown>>, financialCategories: [] as Array<Record<string, unknown>>, clients: [] as Array<Record<string, unknown>>, partners: [], credits: [] as Array<Record<string, unknown>>, creditPaymentSchedules: [], selectedCompanyId: 'qa', refreshData: jest.fn() };
 jest.mock('@/contexts/data-provider', () => ({ useData: () => mockData, calculatePartnerBalance: () => 0 }));
 jest.mock('@/contexts/auth-provider', () => ({ useAuth: () => ({ currentUser: { uid: 'qa-user', companyId: 'qa' } }) }));
 jest.mock('@/app/(protected)/dashboard/finanzas/payments/history/components/payment-history-view', () => ({ PaymentHistoryView: () => null }));
@@ -30,6 +30,7 @@ afterEach(() => {
   jest.useRealTimers();
   mockData.credits = [];
   mockData.clients = [];
+  mockData.financialRecords = [];
   mockData.financialCategories = [];
   mockRpc.mockReset();
   Object.keys(mockSupplierData).forEach(key => delete mockSupplierData[key]);
@@ -129,5 +130,36 @@ it('solo habilita un abono a proveedor cuando se elige una compra pendiente disp
   fireEvent.click(submit);
   await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_financial_payment', expect.objectContaining({
     p_payment_kind: 'supplier_payment', p_supplier_id: 'supplier', p_target_financial_record_id: 'source', p_amount: 40,
+  })));
+});
+
+it('no deja capturar importe ni registrar un pago de multa sin elegir un cargo pendiente', () => {
+  mockData.clients = [{ id: 'qa-client', companyId: 'qa', firstname: 'Cliente', lastname: 'QA', status: 'active', createdAt: '2026-11-01' }];
+  render(<PaymentForm embedded />);
+  fireEvent.change(screen.getByRole('option', { name: 'Pago de Multa' }).closest('select')!, { target: { value: 'multa_payment' } });
+  fireEvent.change(screen.getByRole('option', { name: 'Cliente QA' }).closest('select')!, { target: { value: 'qa-client' } });
+  expect(screen.getByPlaceholderText('0.00')).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeDisabled();
+  expect(mockRpc).not.toHaveBeenCalled();
+});
+
+it('únicamente habilita el pago de multa al elegir un cargo válido y aplica el importe esperado', async () => {
+  mockData.clients = [{ id: 'qa-client', companyId: 'qa', firstname: 'Cliente', lastname: 'QA', status: 'active', createdAt: '2026-11-01' }];
+  mockData.financialRecords = [{ id: 'qa-fine', companyId: 'qa', type: 'income', clientId: 'qa-client',
+    category: 'Multa', sourceRecordType: 'multa', amount: 575, date: '2026-11-05', referenceCode: 'QA-123' }];
+  mockData.financialCategories = [{ type: 'payment', name: 'Pago de Multa' }];
+  mockRpc.mockResolvedValue({ data: { success: true }, error: null });
+  render(<PaymentForm embedded />);
+  fireEvent.change(screen.getByRole('option', { name: 'Pago de Multa' }).closest('select')!, { target: { value: 'multa_payment' } });
+  fireEvent.change(screen.getByRole('option', { name: 'Cliente QA' }).closest('select')!, { target: { value: 'qa-client' } });
+  const submit = screen.getByRole('button', { name: 'Registrar pago' });
+  expect(submit).toBeDisabled();
+  const charge = await screen.findByRole('option', { name: /QA-123/ });
+  fireEvent.change(charge.closest('select')!, { target: { value: 'qa-fine' } });
+  expect(screen.getByPlaceholderText('0.00')).toHaveValue(575);
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_financial_payment', expect.objectContaining({
+    p_payment_kind: 'multa_payment', p_client_id: 'qa-client', p_target_financial_record_id: 'qa-fine', p_amount: 575,
   })));
 });
