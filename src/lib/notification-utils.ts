@@ -3,6 +3,7 @@
 "use client";
 
 import type { AnalyzedNotification } from '@/hooks/use-notifications-analytics';
+import { STORED_MAINTENANCE_TYPE } from './maintenance-notifications';
 
 /**
  * Genera un enlace seguro a la entidad relacionada con una notificación.
@@ -10,6 +11,9 @@ import type { AnalyzedNotification } from '@/hooks/use-notifications-analytics';
  * @returns Una cadena de URL o '#' si no se puede generar un enlace válido.
  */
 export const getNotificationLink = (notification: AnalyzedNotification): string => {
+  if (notification.type === STORED_MAINTENANCE_TYPE) {
+    return notification.relatedId ? `/dashboard/vehicles/${notification.relatedId}` : '/dashboard/vehicles';
+  }
   // Validar que relatedId exista
   if (!notification.relatedId) {
     return '#';

@@ -70,6 +70,12 @@ export default function ReportsPageImproved() {
     to: endOfMonth(new Date()),
   });
 
+  const rangeError = !dateRange?.from || !dateRange.to
+    ? 'Selecciona las fechas de inicio y fin.'
+    : dateRange.from > dateRange.to
+      ? 'La fecha final no puede ser anterior a la fecha inicial.'
+      : null;
+
   const [reportType, setReportType] = useState<ReportType>('financial');
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
@@ -78,12 +84,12 @@ export default function ReportsPageImproved() {
     financialRecords,
     clients,
     vehicles,
-    dateRange,
+    rangeError ? undefined : dateRange,
     financialCategories
   );
 
   const financialSummary = useMemo(() => {
-    if (!dateRange?.from || !dateRange.to) return null;
+    if (rangeError || !dateRange?.from || !dateRange.to) return null;
     return {
       income: financialAnalytics.totalIncome,
       vehicleSales: financialAnalytics.vehicleSales,
@@ -100,10 +106,10 @@ export default function ReportsPageImproved() {
       expensesChange: financialAnalytics.monthlyGrowth.reconciledExpenses,
       profitChange: financialAnalytics.monthlyGrowth.profit,
     };
-  }, [financialAnalytics, financialRecords, dateRange]);
+  }, [financialAnalytics, dateRange, rangeError]);
 
   const vehicleMetrics = useMemo(() => {
-    if (!dateRange?.from || !dateRange.to) return [];
+    if (rangeError || !dateRange?.from || !dateRange.to) return [];
     return ReportAnalyticsService.calculateVehicleMetrics(
       vehicles,
       financialRecords,
@@ -111,7 +117,7 @@ export default function ReportsPageImproved() {
       vehicleAssignmentLogs,
       financialCategories
     );
-  }, [vehicles, financialRecords, dateRange, vehicleAssignmentLogs, financialCategories]);
+  }, [vehicles, financialRecords, dateRange, vehicleAssignmentLogs, financialCategories, rangeError]);
 
   const clientsWithBalances = useMemo(() => {
     const balanceMap = new Map(clientBalances.map(cb => [cb.id, cb.balance]));
@@ -122,16 +128,16 @@ export default function ReportsPageImproved() {
   }, [clients, clientBalances]);
 
   const clientMetrics = useMemo(() => {
-    if (!dateRange?.from || !dateRange.to) return [];
+    if (rangeError || !dateRange?.from || !dateRange.to) return [];
     return ReportAnalyticsService.calculateClientMetrics(
       clientsWithBalances,
       financialRecords,
       { from: dateRange.from, to: dateRange.to }
     );
-  }, [clientsWithBalances, financialRecords, dateRange]);
+  }, [clientsWithBalances, financialRecords, dateRange, rangeError]);
 
   const partnerMetrics = useMemo(() => {
-    if (!dateRange?.from || !dateRange.to) return [];
+    if (rangeError || !dateRange?.from || !dateRange.to) return [];
     return ReportAnalyticsService.calculatePartnerMetrics(
       partners,
       vehicles,
@@ -139,7 +145,7 @@ export default function ReportsPageImproved() {
       { from: dateRange.from, to: dateRange.to },
       financialCategories
     );
-  }, [partners, vehicles, financialRecords, dateRange, financialCategories]);
+  }, [partners, vehicles, financialRecords, dateRange, financialCategories, rangeError]);
 
   const monthlyTrends = useMemo(
     () => financialAnalytics.cashFlowAnalysis.slice(-6).map(month => ({
@@ -168,7 +174,7 @@ export default function ReportsPageImproved() {
   }, [financialSummary]);
 
   const prepareReportData = (): ReportData | null => {
-    if (!dateRange?.from || !dateRange.to || !financialSummary) return null;
+    if (rangeError || !dateRange?.from || !dateRange.to || !financialSummary) return null;
 
     const baseData: ReportData = {
       type: reportType,
@@ -311,14 +317,6 @@ export default function ReportsPageImproved() {
     }
   };
 
-  if (!financialSummary) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center rounded-[18px] bg-[#080a0f] text-white/50">
-        <Loader2 className="h-8 w-8 animate-spin text-[#d7ff3f]" strokeWidth={1.75} />
-      </div>
-    );
-  }
-
   return (
     <div className="relative min-h-full space-y-5 overflow-hidden rounded-[30px] bg-[#080a0f] p-4 pb-24 text-white sm:space-y-6 sm:p-6 sm:pb-8 lg:p-7">
       <div className="pointer-events-none absolute inset-0 opacity-[0.03] [background-image:linear-gradient(rgba(255,255,255,.35)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.35)_1px,transparent_1px)] [background-size:72px_72px]" />
@@ -344,9 +342,12 @@ export default function ReportsPageImproved() {
             </Select>
 
             <div className="flex flex-col gap-1">
-              <Label className="text-[10px] uppercase tracking-wide text-white/35">Desde</Label>
+              <Label htmlFor="report-date-from" className="text-[10px] uppercase tracking-wide text-white/60">Desde</Label>
               <Input
+                id="report-date-from"
                 type="date"
+                aria-invalid={Boolean(rangeError)}
+                aria-describedby={rangeError ? 'report-date-error' : undefined}
                 max={dateRange?.to ? format(dateRange.to, 'yyyy-MM-dd') : undefined}
                 value={dateRange?.from ? format(dateRange.from, 'yyyy-MM-dd') : ''}
                 onChange={e => {
@@ -357,9 +358,12 @@ export default function ReportsPageImproved() {
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label className="text-[10px] uppercase tracking-wide text-white/35">Hasta</Label>
+              <Label htmlFor="report-date-to" className="text-[10px] uppercase tracking-wide text-white/60">Hasta</Label>
               <Input
+                id="report-date-to"
                 type="date"
+                aria-invalid={Boolean(rangeError)}
+                aria-describedby={rangeError ? 'report-date-error' : undefined}
                 min={dateRange?.from ? format(dateRange.from, 'yyyy-MM-dd') : undefined}
                 value={dateRange?.to ? format(dateRange.to, 'yyyy-MM-dd') : ''}
                 onChange={e => {
@@ -372,7 +376,7 @@ export default function ReportsPageImproved() {
 
             <Button
               onClick={handleExportPDF}
-              disabled={isGeneratingPDF}
+              disabled={Boolean(rangeError) || isGeneratingPDF}
               className="h-11 rounded-xl bg-[#d7ff3f] px-3 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90"
             >
               {isGeneratingPDF ? (
@@ -384,7 +388,7 @@ export default function ReportsPageImproved() {
             </Button>
             <Button
               onClick={handleExportExcel}
-              disabled={isGeneratingExcel}
+              disabled={Boolean(rangeError) || isGeneratingExcel}
               variant="outline"
               className="h-11 rounded-xl border-white/10 bg-white/[0.03] text-xs text-white/70 hover:bg-white/[0.06] hover:text-white"
             >
@@ -398,6 +402,12 @@ export default function ReportsPageImproved() {
           </div>
         </header>
 
+        {rangeError && (
+          <p id="report-date-error" role="alert" className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+            {rangeError}
+          </p>
+        )}
+        {financialSummary && !rangeError && <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {reportType === 'financial' && <>
             <MetricCard title="Ingresos totales" value={formatCurrency(financialSummary.income)} description="vs periodo anterior" icon={<DollarSign className="h-5 w-5" strokeWidth={1.75} />} variant="success" trend={financialSummary.incomeChange} />
@@ -805,6 +815,7 @@ export default function ReportsPageImproved() {
             </div>
           </TabsContent>
         </Tabs>
+        </>}
       </div>
     </div>
   );
