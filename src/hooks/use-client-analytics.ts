@@ -4,7 +4,7 @@ import { useMemo, useState, useEffect } from 'react';
 import type { Client, FinancialRecord } from '@/types';
 import { infallibleNormalizeDate } from '@/lib/date-utils';
 import { calculateClientBalance, DRIVER_PAYMENT_CATEGORY } from '@/lib/financial-metrics';
-import { differenceInDays } from 'date-fns';
+import { differenceInCalendarDays, differenceInDays } from 'date-fns';
 
 const SECURITY_DEPOSIT_CATEGORY = 'Depósito en Garantía';
 
@@ -147,7 +147,7 @@ export const useClientAnalytics = (
       if (client.licenseExpiry) {
         const expiryDate = infallibleNormalizeDate(client.licenseExpiry);
         if (expiryDate) {
-          daysUntilLicenseExpiry = hydrated ? differenceInDays(expiryDate, new Date()) : null;
+          daysUntilLicenseExpiry = hydrated ? differenceInCalendarDays(expiryDate, new Date()) : null;
           if (daysUntilLicenseExpiry !== null) {
             if (daysUntilLicenseExpiry < 0) licenseStatus = 'Vencida';
             else if (daysUntilLicenseExpiry <= 30) licenseStatus = 'Próxima a Vencer';

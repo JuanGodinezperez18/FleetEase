@@ -8,8 +8,8 @@ import type { DateRange } from 'react-day-picker';
 
 interface DashboardHeaderProps {
   userName?: string;
-  isConfigOpen: boolean;
-  onOpenConfig: () => void;
+  isConfigOpen?: boolean;
+  onOpenConfig?: () => void;
   onDateChange: (range: DateRange | undefined) => void;
   onExportPdf?: () => void;
   isExportingPdf?: boolean;
@@ -20,7 +20,7 @@ const iconActionClass =
 
 export function DashboardHeader({
   userName,
-  isConfigOpen,
+  isConfigOpen = false,
   onOpenConfig,
   onDateChange,
   onExportPdf,
@@ -46,14 +46,14 @@ export function DashboardHeader({
           <div className="flex shrink-0 items-center gap-1.5">
             <DashboardDateFilter onDateChange={onDateChange} />
 
-            <Tooltip>
+            {onExportPdf && <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   type="button"
                   variant="outline"
                   size="icon"
                   onClick={onExportPdf}
-                  disabled={!onExportPdf || isExportingPdf}
+                  disabled={isExportingPdf}
                   aria-label="Exportar PDF"
                   className={iconActionClass}
                 >
@@ -65,9 +65,9 @@ export function DashboardHeader({
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">Exportar PDF</TooltipContent>
-            </Tooltip>
+            </Tooltip>}
 
-            <Tooltip>
+            {onOpenConfig && <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   type="button"
@@ -82,7 +82,7 @@ export function DashboardHeader({
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">Personalizar KPIs</TooltipContent>
-            </Tooltip>
+            </Tooltip>}
           </div>
         </TooltipProvider>
       </div>

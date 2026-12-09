@@ -39,7 +39,7 @@ export default function ProfitabilityPage() {
 
   return (
     <div className="space-y-6 rounded-[18px] bg-background/40 p-1 sm:p-2">
-      <DashboardHeader userName={userDisplayName} isConfigOpen={false} onOpenConfig={() => {}} onDateChange={() => {}} />
+      <DashboardHeader userName={userDisplayName} onDateChange={() => {}} />
       <div className="fe-module-header">
         <div className="min-w-0 flex-1">
           <div className="fe-module-eyebrow">Análisis</div>
@@ -110,9 +110,14 @@ export default function ProfitabilityPage() {
                 </Button>
               )}
               {!hasRecords && (
-                <Button asChild variant="outline" className="min-h-11">
-                  <Link href="/dashboard/finanzas">Registrar Ingreso/Gasto</Link>
-                </Button>
+                <>
+                  <Button asChild variant="outline" className="min-h-11">
+                    <Link href="/dashboard/finanzas/income?new=1">Registrar ingreso</Link>
+                  </Button>
+                  <Button asChild variant="outline" className="min-h-11">
+                    <Link href="/dashboard/finanzas/expenses?new=1">Registrar gasto</Link>
+                  </Button>
+                </>
               )}
             </div>
           </CardContent>

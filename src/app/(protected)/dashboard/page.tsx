@@ -314,7 +314,7 @@ export default function DashboardPage() {
           <DashboardHeader
             userName={currentUser.name}
             isConfigOpen={isConfigOpen}
-            onOpenConfig={() => canConfigureDashboard && setIsConfigOpen(true)}
+            onOpenConfig={canConfigureDashboard ? () => setIsConfigOpen(true) : undefined}
             onDateChange={handleDateChange}
             onExportPdf={handleExportPdf}
             isExportingPdf={isExportingPdf}
@@ -343,7 +343,7 @@ export default function DashboardPage() {
               allKPIs={allKPIs}
               onKpiClick={handleKpiClick}
               onDragEnd={handleDragEnd}
-              onOpenConfig={() => setIsConfigOpen(true)}
+              onOpenConfig={canConfigureDashboard ? () => setIsConfigOpen(true) : undefined}
             />
           </section>
 
@@ -384,6 +384,7 @@ export default function DashboardPage() {
               isOpen={isConfigOpen}
               onClose={() => setIsConfigOpen(false)}
               currentWidgets={effectiveDashboardConfig.widgets}
+              allKPIs={allKPIs}
               onSave={widgets => {
                 saveWidgetOrder(widgets);
                 setIsConfigOpen(false);
