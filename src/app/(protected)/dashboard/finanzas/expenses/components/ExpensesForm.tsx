@@ -164,7 +164,7 @@ const ExpensesForm = forwardRef<ExpensesFormHandles, ExpensesFormProps>(({ onSub
     if (!Array.isArray(raw)) return [emptyLine()];
     const mapped = raw.map((item: any) => ({
       concept: String(item.concept || ""), amount: Number(item.amount || 0), catalogItemId: item.catalogItemId || null,
-      quantity: Number(item.quantity || 1), unitAmount: item.unitAmount != null ? Number(item.unitAmount) : Number(item.amount || 0),
+      quantity: Number(item.quantity || 1), unitAmount: item.unitAmount != null ? Number(item.unitAmount) : undefined,
       partNumber: item.partNumber || null, warrantyDays: item.warrantyDays != null ? Number(item.warrantyDays) : null, warrantyExpiresAt: item.warrantyExpiresAt || null,
     }));
     return mapped.length ? mapped : [emptyLine()];
@@ -461,7 +461,25 @@ const ExpensesForm = forwardRef<ExpensesFormHandles, ExpensesFormProps>(({ onSub
                     <FormField control={control} name={`items.${index}.unitAmount`} render={({ field }) => <FormItem><FormLabel className="text-xs">P. unitario</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value ?? ""} onChange={e => field.onChange(e.target.value === "" ? undefined : Number(e.target.value))} disabled={isSubmitting || isEditing} /></FormControl><FormMessage /></FormItem>} />
                   </div>
                   <div className="md:col-span-2">
-                    <FormField control={control} name={`items.${index}.amount`} render={({ field }) => <FormItem><FormLabel className="text-xs">Importe</FormLabel><FormControl><Input type="number" step="0.01" {...field} disabled={isSubmitting || isEditing} /></FormControl><FormMessage /></FormItem>} />
+                    <FormField control={control} name={`items.${index}.amount`} render={({ field }) => {
+                      const hasUnitPrice = Number(watchedItems[index]?.unitAmount) > 0;
+                      return (
+                        <FormItem>
+                          <FormLabel className="text-xs">Importe</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              {...field}
+                              value={hasUnitPrice ? (normalizedItems[index]?.amount ?? 0).toFixed(2) : field.value ?? ""}
+                              readOnly={hasUnitPrice}
+                              disabled={isSubmitting || isEditing}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      );
+                    }} />
                   </div>
                   <div className="md:col-span-1 flex items-end">
                     {!isEditing && fields.length > 1 && <Button type="button" variant="ghost" size="icon" onClick={() => remove(index)} disabled={isSubmitting}><Trash2 className="h-4 w-4 text-destructive" /></Button>}

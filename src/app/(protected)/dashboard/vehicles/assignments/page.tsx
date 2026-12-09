@@ -41,8 +41,11 @@ export default function VehicleAssignmentsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const preselectedVehicleId = searchParams.get('vehicleId') || undefined;
-  const fromCredits = searchParams.get('from') === 'credits';
-  const requestedClientId = fromCredits && searchParams.get('action') === 'new'
+  const from = searchParams.get('from');
+  const origin = from === 'credits' ? { href: '/dashboard/credits', label: 'Volver a Créditos' }
+    : from === 'mileage' ? { href: '/dashboard/mileage', label: 'Volver a Kilometraje' }
+    : null;
+  const requestedClientId = origin && searchParams.get('action') === 'new'
     ? searchParams.get('clientId')
     : null;
   const {
@@ -162,8 +165,8 @@ export default function VehicleAssignmentsPage() {
               variant="ghost"
               size="icon"
               className="mt-0.5 h-9 w-9 rounded-xl text-white/50 hover:bg-white/[0.06] hover:text-white"
-              aria-label={fromCredits ? 'Volver a Créditos' : 'Volver a Vehículos'}
-              onClick={() => router.push(fromCredits ? '/dashboard/credits' : '/dashboard/vehicles')}
+              aria-label={origin?.label ?? 'Volver a Vehículos'}
+              onClick={() => router.push(origin?.href ?? '/dashboard/vehicles')}
             >
               <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
             </Button>

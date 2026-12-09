@@ -210,6 +210,8 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
   const selectedTarget = targets.find(r => r.id === targetId);
   const selectedSupplierPayable = kind === "supplier_payment" ? supplierPayables.find(r => r.id === targetId) : null;
   const depositAvailable = kind === "client_payment" ? (depositAvailableByClient.get(entityId) || 0) : 0;
+  const applyingDeposit = kind === "client_payment" && paymentSource === "security_deposit";
+  const depositBlocked = applyingDeposit && (!entityId || depositAvailable <= 0);
   const partnerBalance = useMemo(() => {
     if (!selectedPartner) return 0;
     const partnerVehicles = vehicles.filter(v => v.partnerId === selectedPartner.id && !v.isDeleted);
@@ -498,6 +500,11 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                       <p className="mt-1 font-heading text-xl font-semibold tabular-nums text-white">
                         {formatCurrency(depositAvailable)}
                       </p>
+                      {depositBlocked && (
+                        <p role="status" className="mt-2 text-sm text-amber-200">
+                          Este cliente no tiene depósito en garantía disponible. Selecciona «Pago directo» para continuar.
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -675,7 +682,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                   <div className="md:col-span-2 sticky bottom-0 z-10 -mx-1 flex justify-end border-t border-[var(--fe-border)] bg-[var(--fe-surface)] px-1 pt-3 pb-1">
                     <Button
                       onClick={() => void savePayment()}
-                      disabled={saving}
+                      disabled={saving || depositBlocked}
                       className="h-11 rounded-xl bg-[#d7ff3f] px-5 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90 disabled:opacity-60"
                     >
                       {saving ? (
