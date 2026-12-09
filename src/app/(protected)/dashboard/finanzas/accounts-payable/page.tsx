@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDate } from "@/lib/date-utils";
+
 import { useClientPagination } from "@/hooks/use-client-pagination";
 import { ListPagination } from "@/components/common/list-pagination";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -246,7 +248,7 @@ const supplierPending = supplierPayables.reduce((s, p) => s + Math.max(0, p.orig
           <MetricCard
             title="Proveedores"
             value={formatCurrency(supplierPending)}
-            description={`${supplierPayables.length} obligación${supplierPayables.length === 1 ? "" : "es"}`}
+            description={`${supplierPayables.length} ${supplierPayables.length === 1 ? "obligación" : "obligaciones"}`}
             icon={<Building2 className="h-5 w-5" strokeWidth={1.75} />}
           />
           <MetricCard
@@ -290,7 +292,7 @@ const supplierPending = supplierPayables.reduce((s, p) => s + Math.max(0, p.orig
                         {p.dueDate && (
                           <p className="mt-1 text-xs text-white/35">
                             <CalendarClock className="mr-1 inline h-3 w-3" strokeWidth={1.75} />
-                            Vence {new Date(p.dueDate).toLocaleDateString("es-MX")}
+                            Vence {formatDate(p.dueDate)}
                           </p>
                         )}
                       </div>
@@ -352,7 +354,7 @@ const supplierPending = supplierPayables.reduce((s, p) => s + Math.max(0, p.orig
                         {p.reference ? ` · ${p.reference}` : ""}
                       </p>
                       <p className="text-xs text-white/35">
-                        {new Date(p.purchase_date).toLocaleDateString("es-MX")}
+                        {formatDate(p.purchase_date)}
                       </p>
                     </div>
                     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:justify-end">

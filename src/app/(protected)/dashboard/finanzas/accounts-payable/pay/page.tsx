@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Loader2, HandCoins, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/utils";
+import { getBusinessDateKey } from "@/lib/vehicle-assignment";
+import { isFinancialDateNotInFuture } from "@/lib/financial-date-validation";
 
 export default function PayableSettlementPage() {
   const params = useSearchParams();
@@ -25,7 +27,7 @@ export default function PayableSettlementPage() {
   const initialAmount = params.get("amount") || "";
   const [name, setName] = useState("Cargando...");
   const [amount, setAmount] = useState(initialAmount);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => getBusinessDateKey(new Date()));
   const [method, setMethod] = useState("Transferencia");
   const [reference, setReference] = useState("");
   const [saving, setSaving] = useState(false);
@@ -56,6 +58,7 @@ export default function PayableSettlementPage() {
   const save = async () => {
     const numericAmount = Number(amount);
     if (!companyId || !partyId || !targetId) return toast.error("Faltan datos de la obligación.");
+    if (!isFinancialDateNotInFuture(date)) return toast.error("La fecha no puede ser futura.");
     if (!(numericAmount > 0)) return toast.error("El importe debe ser mayor que cero.");
     setSaving(true);
     try {
@@ -134,9 +137,12 @@ export default function PayableSettlementPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label className="text-[var(--fe-text-muted)]">Fecha</Label>
+              <Label htmlFor="payable-payment-date" className="text-[var(--fe-text-muted)]">Fecha</Label>
               <Input
+                id="payable-payment-date"
                 type="date"
+                lang="es-MX"
+                max={getBusinessDateKey(new Date())}
                 value={date}
                 onChange={e => setDate(e.target.value)}
                 className=""

@@ -1,0 +1,96 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SupplierPurchasesForm } from '@/app/(protected)/dashboard/finanzas/supplier-purchases/components/supplier-purchase-form';
+import PayableSettlementPage from '@/app/(protected)/dashboard/finanzas/accounts-payable/pay/page';
+import { toast } from 'sonner';
+
+const mockRpc = jest.fn();
+const mockData: Record<string, unknown[]> = {};
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+  useSearchParams: () => new URLSearchParams('targetId=invoice&partyId=supplier&amount=100'),
+}));
+jest.mock('@/contexts/auth-provider', () => ({ useAuth: () => ({ currentUser: { uid: 'qa-user', companyId: 'qa', role: 'admin' } }) }));
+jest.mock('@/contexts/data-provider', () => ({ useData: () => ({ selectedCompanyId: 'qa', partners: [] }) }));
+jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
+jest.mock('@/lib/supabase', () => ({ supabase: {
+  rpc: (...args: unknown[]) => mockRpc(...args),
+  from: (table: string) => {
+    const result = { data: mockData[table] || [], error: null };
+    const q = { select: () => q, eq: () => q, order: () => q, limit: () => q, not: () => q,
+      then: Promise.resolve(result).then.bind(Promise.resolve(result)),
+      maybeSingle: async () => ({ data: result.data[0] || null }),
+    };
+    return q;
+  },
+} }));
+jest.mock('@/components/ui/select', () => ({
+  Select: ({ children, value, onValueChange, disabled }: { children: React.ReactNode; value: string; onValueChange: (v: string) => void; disabled?: boolean }) =>
+    <select disabled={disabled} value={value} onChange={event => onValueChange(event.target.value)}>{children}</select>,
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children: React.ReactNode }) => children,
+  SelectItem: ({ value, children }: { value: string; children: React.ReactNode }) => <option value={value}>{children}</option>,
+}));
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-12-09T04:00:00Z'));
+  mockData.suppliers = [{ id: 'supplier', name: 'Proveedor QA' }];
+  mockData.financial_records = [];
+  mockRpc.mockResolvedValue({ data: { id: 'purchase' }, error: null });
+});
+afterEach(() => { jest.useRealTimers(); jest.resetAllMocks(); });
+
+it('muestra la fecha local y bloquea partidas y guardado si no hay un gasto elegible', async () => {
+  render(<SupplierPurchasesForm open onOpenChange={jest.fn()} />);
+  await screen.findByRole('option', { name: 'Proveedor QA' });
+  expect(screen.getByLabelText('Fecha')).toHaveValue('2026-12-08');
+  expect(screen.getByText(/No hay gastos de vehículo con partidas elegibles/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Registrar compra' })).toBeDisabled();
+  expect(screen.queryByPlaceholderText('Descripción del artículo')).not.toBeInTheDocument();
+  expect(mockRpc).not.toHaveBeenCalled();
+});
+
+it('al cambiar de crédito a contado no conserva un vencimiento oculto ni pierde partidas válidas', async () => {
+  mockData.financial_records = [{
+    id: 'expense', description: 'Servicio QA', date: '2026-12-08',
+    items: [{ id: 'line', concept: 'Filtro QA', amount: 100, catalog_item_id: 'catalog' },
+      { id: 'unlinked', concept: 'Sin catálogo', amount: 25 }],
+  }];
+  render(<SupplierPurchasesForm open onOpenChange={jest.fn()} />);
+  const supplier = await screen.findByRole('option', { name: 'Proveedor QA' });
+  fireEvent.change(supplier.closest('select')!, { target: { value: 'supplier' } });
+  fireEvent.change(screen.getByRole('option', { name: /Servicio QA/ }).closest('select')!, { target: { value: 'expense' } });
+  expect(screen.queryByRole('option', { name: /Sin catálogo/ })).not.toBeInTheDocument();
+  const payment = screen.getByRole('option', { name: 'Crédito' }).closest('select')!;
+  fireEvent.change(payment, { target: { value: 'credit' } });
+  expect(screen.getByRole('button', { name: 'Registrar compra' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Vencimiento'), { target: { value: '2026-12-15' } });
+  expect(screen.getByRole('button', { name: 'Registrar compra' })).toBeEnabled();
+  fireEvent.change(payment, { target: { value: 'cash' } });
+  expect(screen.queryByLabelText('Vencimiento')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Registrar compra' }));
+  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_supplier_purchase', expect.objectContaining({
+    p_purchase_date: '2026-12-08', p_payment_method: 'cash', p_due_date: null, p_total: 100,
+    p_items: [expect.objectContaining({ expense_item_id: 'line' })],
+  })));
+});
+
+it('usa la fecha local en Cuentas por pagar y rechaza mañana antes de enviar', async () => {
+  render(<PayableSettlementPage />);
+  await screen.findByText(/Pago a proveedor · Proveedor QA/i);
+  const date = screen.getByLabelText('Fecha');
+  expect(date).toHaveValue('2026-12-08');
+  expect(date).toHaveAttribute('max', '2026-12-08');
+  fireEvent.change(date, { target: { value: '2026-12-09' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Aplicar pago' }));
+  expect(toast.error).toHaveBeenCalledWith('La fecha no puede ser futura.');
+  expect(mockRpc).not.toHaveBeenCalled();
+  fireEvent.change(date, { target: { value: '2026-12-08' } });
+  fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '40' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Aplicar pago' }));
+  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_financial_payment', expect.objectContaining({
+    p_payment_kind: 'supplier_payment', p_amount: 40, p_payment_date: '2026-12-08',
+  })));
+});
