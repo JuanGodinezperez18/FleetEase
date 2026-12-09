@@ -41,7 +41,6 @@ import {
   LineChart,
   Line,
   CartesianGrid,
-  Area,
 } from 'recharts';
 import { ReportAnalyticsService } from '@/lib/reports/analytics-service';
 import { useFinancialAnalytics } from '@/hooks/use-financial-analytics';
@@ -50,6 +49,8 @@ import { generateExcelReport, downloadExcel } from '@/lib/reports/excel-generato
 import type { ReportData } from '@/lib/reports/pdf-generator';
 import { useAuth } from '@/contexts/auth-provider';
 import { MetricCard } from '@/components/dashboard/components/MetricCard';
+import { buildMonthlyReportTrends } from '@/lib/reports/monthly-trends';
+import styles from './reports.module.css';
 
 type ReportType = 'financial' | 'vehicle' | 'client' | 'partner';
 
@@ -147,15 +148,10 @@ export default function ReportsPageImproved() {
     );
   }, [partners, vehicles, financialRecords, dateRange, financialCategories, rangeError]);
 
-  const monthlyTrends = useMemo(
-    () => financialAnalytics.cashFlowAnalysis.slice(-6).map(month => ({
-      month: month.period,
-      income: month.income,
-      expenses: month.expenses,
-      netProfit: month.netFlow,
-    })),
-    [financialAnalytics.cashFlowAnalysis]
-  );
+  const monthlyTrends = useMemo(() => {
+    if (reportType !== 'financial' || rangeError || !dateRange?.from || !dateRange.to) return [];
+    return buildMonthlyReportTrends(financialRecords, { from: dateRange.from, to: dateRange.to }, financialCategories);
+  }, [reportType, rangeError, dateRange, financialRecords, financialCategories]);
 
   const chartData = useMemo(() => {
     if (!financialSummary) return [];
@@ -322,15 +318,16 @@ export default function ReportsPageImproved() {
       <div className="pointer-events-none absolute inset-0 opacity-[0.03] [background-image:linear-gradient(rgba(255,255,255,.35)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.35)_1px,transparent_1px)] [background-size:72px_72px]" />
 
       <div className="relative z-10 space-y-5 sm:space-y-6">
-        <header className="fe-module-header">
+        <header className={cn("fe-module-header", styles.header)}>
           <div>
             <div className="fe-module-eyebrow">Análisis</div>
             <h1 className="fe-module-title">Reportes</h1>
             <p className="fe-module-subtitle">Genera reportes a partir de los análisis financieros y operativos</p>
           </div>
-          <div className="fe-module-actions flex flex-wrap items-end gap-2">
+          <div className={styles.controls}>
+            <div className={styles.filters}>
             <Select value={reportType} onValueChange={(v: ReportType) => setReportType(v)}>
-              <SelectTrigger className="w-[180px] border-white/10 bg-white/[0.03] text-white">
+              <SelectTrigger aria-label="Tipo de reporte" className="w-full min-w-0 border-white/10 bg-white/[0.03] text-white">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -341,7 +338,7 @@ export default function ReportsPageImproved() {
               </SelectContent>
             </Select>
 
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="report-date-from" className="text-[10px] uppercase tracking-wide text-white/60">Desde</Label>
               <Input
                 id="report-date-from"
@@ -354,10 +351,10 @@ export default function ReportsPageImproved() {
                   const newDate = e.target.value ? startOfDay(new Date(`${e.target.value}T00:00:00`)) : undefined;
                   setDateRange(prev => ({ from: newDate, to: prev?.to }));
                 }}
-                className="w-[150px] border-white/10 bg-white/[0.03] text-white"
+                className="w-full min-w-0 border-white/10 bg-white/[0.03] text-white"
               />
             </div>
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="report-date-to" className="text-[10px] uppercase tracking-wide text-white/60">Hasta</Label>
               <Input
                 id="report-date-to"
@@ -370,10 +367,12 @@ export default function ReportsPageImproved() {
                   const newDate = e.target.value ? endOfDay(new Date(`${e.target.value}T00:00:00`)) : undefined;
                   setDateRange(prev => ({ from: prev?.from, to: newDate }));
                 }}
-                className="w-[150px] border-white/10 bg-white/[0.03] text-white"
+                className="w-full min-w-0 border-white/10 bg-white/[0.03] text-white"
               />
             </div>
 
+            </div>
+            <div className={styles.exports} role="group" aria-label="Exportar reporte">
             <Button
               onClick={handleExportPDF}
               disabled={Boolean(rangeError) || isGeneratingPDF}
@@ -399,6 +398,7 @@ export default function ReportsPageImproved() {
               )}
               Excel
             </Button>
+            </div>
           </div>
         </header>
 
@@ -442,7 +442,7 @@ export default function ReportsPageImproved() {
               <TabsTrigger
                 key={tab}
                 value={tab}
-                className="rounded-xl text-xs text-white/50 data-[state=active]:bg-[#d7ff3f] data-[state=active]:text-[#080a0f]"
+                className="min-h-11 rounded-xl text-xs text-white/70 data-[state=active]:bg-[#d7ff3f] data-[state=active]:text-[#080a0f]"
               >
                 {tab === 'overview' && 'Resumen'}
                 {tab === 'trends' && 'Tendencias'}
@@ -456,11 +456,14 @@ export default function ReportsPageImproved() {
             {reportType === 'financial' ? (
             <div className="grid gap-4 md:grid-cols-2">
               <ChartPanel title="Ingresos vs gastos del periodo">
+                {financialSummary.transactionsCount === 0 ? (
+                  <EmptyChart message="No hay ingresos ni gastos operativos en este periodo." />
+                ) : <>
                 <ResponsiveContainer width="100%" height={280}>
                   <BarChart data={chartData} margin={{ top: 16, right: 16, left: 12, bottom: 8 }}>
                     <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                    <XAxis dataKey="name" tick={{ fill: 'rgba(255,255,255,0.6)', fontSize: 12 }} />
-                    <YAxis tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 10 }} width={82} />
+                    <XAxis dataKey="name" interval={0} tickFormatter={(name: string) => name === 'Gastos operativos' ? 'Gastos' : name} tick={{ fill: 'rgba(255,255,255,0.72)', fontSize: 12 }} />
+                    <YAxis tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.65)', fontSize: 10 }} width={58} />
                     <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
                     <Bar dataKey="value" name="Monto" radius={[8, 8, 0, 0]}>
                       {chartData.map((entry, index) => (
@@ -469,10 +472,19 @@ export default function ReportsPageImproved() {
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
+                <dl aria-label="Valores del gráfico" className="space-y-2">
+                  {chartData.map(entry => (
+                    <div key={entry.name} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+                      <dt className="text-white/75"><span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />{entry.name}</dt>
+                      <dd className="break-all font-semibold tabular-nums">{formatCurrency(entry.value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                </>}
               </ChartPanel>
 
               <ChartPanel title="Top 5 categorías de gasto">
-                <ResponsiveContainer width="100%" height={280}>
+                {categoryChartData.length === 0 ? <EmptyChart message="No hay gastos por categoría en este periodo." /> : <ResponsiveContainer width="100%" height={280}>
                   <BarChart data={categoryChartData} layout="vertical">
                     <XAxis type="number" hide />
                     <YAxis
@@ -488,7 +500,7 @@ export default function ReportsPageImproved() {
                       ))}
                     </Bar>
                   </BarChart>
-                </ResponsiveContainer>
+                </ResponsiveContainer>}
               </ChartPanel>
             </div>
             ) : reportType === 'vehicle' ? (
@@ -587,19 +599,36 @@ export default function ReportsPageImproved() {
 
           <TabsContent value="trends" className="space-y-4">
             {reportType === 'financial' ? (
-            <ChartPanel title="Tendencia mensual (6 meses)">
-              <ResponsiveContainer width="100%" height={320}>
-                <LineChart data={monthlyTrends}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                  <XAxis dataKey="month" tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 11 }} />
-                  <YAxis tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 11 }} />
-                  <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
-                  <Legend wrapperStyle={{ color: 'rgba(255,255,255,0.6)', fontSize: 11 }} />
-                  <Line type="monotone" dataKey="income" stroke="#d7ff3f" strokeWidth={2} name="Ingresos" />
-                  <Line type="monotone" dataKey="expenses" stroke="#fb7185" strokeWidth={2} name="Gastos" />
-                  <Area type="monotone" dataKey="netProfit" fill="#d7ff3f20" stroke="#a3e635" name="Neto" />
-                </LineChart>
-              </ResponsiveContainer>
+            <ChartPanel title="Tendencia mensual del periodo">
+              {monthlyTrends.length === 0 ? <EmptyChart message="No hay movimientos operativos en este periodo." /> : <>
+                <ResponsiveContainer width="100%" height={310}>
+                  <LineChart data={monthlyTrends} margin={{ top: 8, right: 16, left: 4, bottom: 8 }}>
+                    <CartesianGrid stroke="rgba(255,255,255,0.06)" />
+                    <XAxis dataKey="month" minTickGap={16} tick={{ fill: 'rgba(255,255,255,0.72)', fontSize: 11 }} />
+                    <YAxis width={54} tickFormatter={formatChartCurrency} tick={{ fill: 'rgba(255,255,255,0.65)', fontSize: 10 }} />
+                    <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+                    <Legend wrapperStyle={{ color: 'rgba(255,255,255,0.72)', fontSize: 11 }} />
+                    <Line type="monotone" dataKey="income" stroke="#d7ff3f" strokeWidth={2} name="Ingresos" dot={monthlyTrends.length === 1} />
+                    <Line type="monotone" dataKey="expenses" stroke="#fb7185" strokeWidth={2} name="Gastos" dot={monthlyTrends.length === 1} strokeDasharray="5 3" />
+                    <Line type="monotone" dataKey="netProfit" stroke="#38bdf8" strokeWidth={2} name="Beneficio neto" dot={monthlyTrends.length === 1} strokeDasharray="2 3" />
+                  </LineChart>
+                </ResponsiveContainer>
+                <details className="mt-3 rounded-xl border border-white/10 px-3">
+                  <summary className="cursor-pointer py-3 text-sm font-semibold">Ver valores por mes</summary>
+                  <div className="space-y-2 pb-3">
+                    {monthlyTrends.map(month => (
+                      <div key={month.key} className="rounded-lg bg-white/[0.03] p-3">
+                        <h3 className="text-sm font-semibold capitalize">{month.month}</h3>
+                        <dl className="mt-1 grid gap-1 text-xs text-white/75">
+                          <div className="flex flex-wrap justify-between gap-x-3"><dt>Ingresos</dt><dd>{formatCurrency(month.income)}</dd></div>
+                          <div className="flex flex-wrap justify-between gap-x-3"><dt>Gastos</dt><dd>{formatCurrency(month.expenses)}</dd></div>
+                          <div className="flex flex-wrap justify-between gap-x-3"><dt>Beneficio neto</dt><dd>{formatCurrency(month.netProfit)}</dd></div>
+                        </dl>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              </>}
             </ChartPanel>
             ) : reportType === 'vehicle' ? (
               <div className="grid gap-4 xl:grid-cols-2">
