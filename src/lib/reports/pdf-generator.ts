@@ -1,3 +1,4 @@
+import { CLIENT_BALANCE_BANDS, type ClientMetric } from './analytics-service';
 import type jsPDF from 'jspdf';
 import { format } from 'date-fns';
 import { formatDate } from '@/lib/date-utils';
@@ -53,7 +54,7 @@ export interface ReportData {
   vehicles?: Vehicle[];
   vehicleMetrics?: Array<{ vehicle: Vehicle; totalIncome: number; totalExpenses: number; netProfit: number; profitability: number; utilizationRate: number | null }>;
   clients?: Client[];
-  clientMetrics?: Array<{ client: Client; totalPayments: number; balance: number; daysSinceLastPayment: number; paymentBehavior: string }>;
+  clientMetrics?: ClientMetric[];
   partners?: Partner[];
   partnerMetrics?: Array<{ partner: Partner; totalIncome: number; totalExpenses: number; netBalance: number; activeVehicles: number }>;
   records?: FinancialRecord[];
@@ -719,13 +720,13 @@ export class PDFReportGenerator {
     this.addSectionTitle('Analisis de clientes');
     this.autoTable(this.doc, {
       startY: this.currentY,
-      head: [['Cliente', 'Pagos', 'Saldo', 'Ult. pago', 'Comportamiento']],
+      head: [['Cliente', 'Pagos', 'Saldo vigente', 'Ult. pago', 'Rango de saldo vigente']],
       body: data.clientMetrics.map(m => [
         `${m.client.firstname} ${m.client.lastname}`.slice(0, 28),
         this.formatCurrency(m.totalPayments),
         this.formatCurrency(m.balance),
         m.daysSinceLastPayment >= 0 ? `${m.daysSinceLastPayment}d` : '-',
-        m.paymentBehavior,
+        CLIENT_BALANCE_BANDS[m.balanceBand],
       ]),
       ...this.tableTheme(),
     });

@@ -1,3 +1,4 @@
+import { CLIENT_BALANCE_BANDS } from './analytics-service';
 import type * as XLSX from 'xlsx';
 import { format } from 'date-fns';
 import { formatDate } from '@/lib/date-utils';
@@ -320,9 +321,9 @@ export class ExcelReportGenerator {
         'Telefono',
         'Email',
         'Pagos Totales',
-        'Balance',
+        'Saldo vigente',
         'Dias Ultimo Pago',
-        'Comportamiento',
+        'Rango de saldo vigente',
       ],
     ];
 
@@ -334,7 +335,7 @@ export class ExcelReportGenerator {
         metric.totalPayments,
         metric.balance,
         metric.daysSinceLastPayment >= 0 ? metric.daysSinceLastPayment : 'N/A',
-        metric.paymentBehavior,
+        CLIENT_BALANCE_BANDS[metric.balanceBand],
       ]);
     });
 
@@ -346,7 +347,7 @@ export class ExcelReportGenerator {
       { wch: 15 },
       { wch: 15 },
       { wch: 16 },
-      { wch: 20 },
+      { wch: 32 },
     ];
     this.xlsx.utils.book_append_sheet(this.workbook, worksheet, 'Analisis Clientes');
   }
