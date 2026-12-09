@@ -4,13 +4,15 @@ import { PaymentForm } from '@/app/(protected)/dashboard/finanzas/payments/compo
 import { toast } from 'sonner';
 
 const mockRpc = jest.fn();
+const mockSupplierData: Record<string, unknown[]> = {};
 const mockData = { financialRecords: [], financialCategories: [] as Array<Record<string, unknown>>, clients: [] as Array<Record<string, unknown>>, partners: [], credits: [] as Array<Record<string, unknown>>, creditPaymentSchedules: [], selectedCompanyId: 'qa', refreshData: jest.fn() };
 jest.mock('@/contexts/data-provider', () => ({ useData: () => mockData, calculatePartnerBalance: () => 0 }));
 jest.mock('@/contexts/auth-provider', () => ({ useAuth: () => ({ currentUser: { uid: 'qa-user', companyId: 'qa' } }) }));
 jest.mock('@/app/(protected)/dashboard/finanzas/payments/history/components/payment-history-view', () => ({ PaymentHistoryView: () => null }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
-jest.mock('@/lib/supabase', () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args), from: () => {
-  const query = { select: () => query, eq: () => query, order: async () => ({ data: [], error: null }) };
+jest.mock('@/lib/supabase', () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args), from: (table: string) => {
+  const result = Promise.resolve({ data: mockSupplierData[table] || [], error: null });
+  const query = { select: () => query, eq: () => query, in: () => query, order: () => query, then: result.then.bind(result) };
   return query;
 } } }));
 
@@ -30,6 +32,7 @@ afterEach(() => {
   mockData.clients = [];
   mockData.financialCategories = [];
   mockRpc.mockReset();
+  Object.keys(mockSupplierData).forEach(key => delete mockSupplierData[key]);
   sessionStorage.clear();
 });
 
@@ -92,4 +95,39 @@ it('explica y bloquea aplicar un depósito sin saldo sin bloquear el pago direct
   expect(mockRpc).not.toHaveBeenCalled();
   fireEvent.change(source, { target: { value: 'direct' } });
   expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeEnabled();
+});
+
+it('bloquea el pago a proveedor antes de que se seleccione una compra pendiente', () => {
+  render(<PaymentForm embedded />);
+  fireEvent.change(screen.getByRole('option', { name: 'Pago a Proveedor' }).closest('select')!, { target: { value: 'supplier_payment' } });
+  expect(screen.getByText(/Selecciona un proveedor para ver sus compras pendientes/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeDisabled();
+  expect(screen.getByPlaceholderText('0.00')).toBeDisabled();
+  expect(mockRpc).not.toHaveBeenCalled();
+});
+
+
+it('solo habilita un abono a proveedor cuando se elige una compra pendiente disponible', async () => {
+  mockSupplierData.suppliers = [{ id: 'supplier', name: 'Proveedor QA' }];
+  mockSupplierData.accounts_payable = [{ id: 'invoice', source_financial_record_id: 'source', original_amount: 100,
+    status: 'partially_paid', supplier_purchases: { purchase_date: '2026-11-06', reference: 'QA-2026', total: 100 },
+  }];
+  mockData.financialCategories = [{ type: 'payment', name: 'Pago a Proveedor' }];
+  mockRpc.mockResolvedValue({ data: { success: true }, error: null });
+  render(<PaymentForm embedded />);
+  fireEvent.change(screen.getByRole('option', { name: 'Pago a Proveedor' }).closest('select')!, { target: { value: 'supplier_payment' } });
+  const supplier = await screen.findByRole('option', { name: 'Proveedor QA' });
+  fireEvent.change(supplier.closest('select')!, { target: { value: 'supplier' } });
+  const invoice = await screen.findByRole('option', { name: /QA-2026/ });
+  const submit = screen.getByRole('button', { name: 'Registrar pago' });
+  expect(submit).toBeDisabled();
+  fireEvent.change(invoice.closest('select')!, { target: { value: 'invoice' } });
+  const amount = screen.getByPlaceholderText('0.00');
+  expect(amount).toHaveValue(100);
+  fireEvent.change(amount, { target: { value: '40' } });
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_financial_payment', expect.objectContaining({
+    p_payment_kind: 'supplier_payment', p_supplier_id: 'supplier', p_target_financial_record_id: 'source', p_amount: 40,
+  })));
 });

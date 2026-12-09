@@ -1,6 +1,8 @@
 "use client";
 
 import { formatDate } from "@/lib/date-utils";
+import { getBusinessDateKey } from "@/lib/vehicle-assignment";
+import { isFinancialDateNotInFuture } from "@/lib/financial-date-validation";
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -11,13 +13,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Building2, Plus, Trash2, Loader2, ShoppingCart, AlertCircle, Search, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/utils";
 
 type Supplier = { id: string; name: string };
-type CatalogItem = { id: string; name: string; part_number: string | null; default_cost: number | null; category_id: string | null; category_name: string | null };
 type PaymentMethod = "cash" | "transfer" | "card" | "credit";
 type PurchaseItem = { catalog_item_id: string; expense_item_id: string; description: string; quantity: string; unit_price: string };
 type VehicleExpense = { id: string; description: string; date: string; vehicleName: string; categoryId: string | null; categoryName: string | null; lines: { id: string; concept: string; amount: number; catalogItemId: string | null; allocated: number }[] };
@@ -32,11 +33,10 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
   const companyId = selectedCompanyId || currentUser?.companyId || null;
   const canManage = currentUser?.role === "admin" || currentUser?.role === "superAdmin";
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [expenses, setExpenses] = useState<VehicleExpense[]>([]);
   const [allocationSummary, setAllocationSummary] = useState<AllocationSummary[]>([]);
   const [supplierId, setSupplierId] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => getBusinessDateKey(new Date()));
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [dueDate, setDueDate] = useState("");
   const [reference, setReference] = useState("");
@@ -50,25 +50,24 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
   const [newSupplierPhone, setNewSupplierPhone] = useState("");
   const [savingSupplier, setSavingSupplier] = useState(false);
   const [expenseId, setExpenseId] = useState("");
+  const [loadedExpenses, setLoadedExpenses] = useState<{ companyId: string; failed: boolean } | null>(null);
 
   useEffect(() => {
-    if (!companyId) return;
+    if (!companyId || !open) return;
     let cancelled = false;
     Promise.all([
       supabase.from("suppliers").select("id,name").eq("company_id", companyId).eq("is_deleted", false).eq("is_active", true).order("name"),
-      supabase.from("catalog_items").select("id,name,part_number,default_cost,category_id").eq("company_id", companyId).eq("is_deleted", false).eq("is_active", true).order("name").limit(2000),
       supabase.from("financial_records").select("id,description,date,category_id,items,financial_categories(name),vehicles(make,model,plate)").eq("company_id", companyId).eq("type", "expense").eq("is_deleted", false).not("vehicle_id", "is", null).order("date", { ascending: false }).limit(200),
       supabase.from("supplier_purchase_allocations").select("purchase_id,financial_record_id,expense_item_id,amount").eq("company_id", companyId).not("expense_item_id", "is", null),
       supabase.from("supplier_purchases").select("id,supplier_id,purchase_date,reference,suppliers(name)").eq("company_id", companyId).eq("is_deleted", false),
-    ]).then(([supplierResult, catalogResult, expenseResult, allocationResult, purchaseResult]) => {
+    ]).then(([supplierResult, expenseResult, allocationResult, purchaseResult]) => {
       if (cancelled) return;
+      setLoadedExpenses({ companyId, failed: Boolean(expenseResult.error || allocationResult.error) });
       if (supplierResult.error) toast.error("No se pudieron cargar los proveedores.", { description: supplierResult.error.message });
-      if (catalogResult.error) toast.error("No se pudo cargar el catálogo.", { description: catalogResult.error.message });
       if (expenseResult.error) toast.error("No se pudieron cargar los gastos para vinculación.", { description: expenseResult.error.message });
       if (allocationResult.error) toast.error("No se pudo comprobar qué líneas ya están utilizadas.", { description: allocationResult.error.message });
       if (purchaseResult.error) toast.error("No se pudo cargar el detalle de proveedores de las compras.", { description: purchaseResult.error.message });
       setSuppliers((supplierResult.data || []) as Supplier[]);
-      setCatalog((catalogResult.data || []) as CatalogItem[]);
       const purchaseRows = (allocationResult.data || []) as any[];
       const purchaseById = new Map(((purchaseResult.data || []) as any[]).map(row => [row.id, row]));
       const allocatedByLine = new Map<string, number>();
@@ -97,34 +96,41 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
       })).filter((expense: { lines: Array<{ amount: number; allocated: number }> }) => expense.lines.some((line) => line.amount - line.allocated > 0.009)));
     });
     return () => { cancelled = true; };
-  }, [companyId]);
+  }, [companyId, open]);
 
   const total = useMemo(() => items.reduce((sum, item) => sum + Math.round((Number(item.quantity) || 0) * (Number(item.unit_price) || 0) * 100) / 100, 0), [items]);
-  const selectedExpense = expenses.find(expense => expense.id === expenseId);
-  const availableExpenseLines = useMemo(() => selectedExpense?.lines.filter(line => line.amount - line.allocated > 0.009) || [], [selectedExpense]);
-
-  useEffect(() => {
-    if (!selectedExpense) { setItems([emptyItem()]); return; }
-    setItems(availableExpenseLines.map(line => ({ catalog_item_id: line.catalogItemId || "", expense_item_id: line.id, description: line.concept, quantity: "1", unit_price: String(Math.max(0, line.amount - line.allocated)) })));
-  }, [expenseId]);
+  const expensesLoaded = loadedExpenses?.companyId === companyId;
+  const expenseLoadFailed = expensesLoaded && loadedExpenses?.failed;
+  const eligibleLines = (expense: VehicleExpense) =>
+    expense.lines.filter(line => line.catalogItemId && line.amount - line.allocated > 0.009);
+  const eligibleExpenses = expensesLoaded && !expenseLoadFailed
+    ? expenses.filter(expense => eligibleLines(expense).length > 0)
+    : [];
+  const selectedExpense = eligibleExpenses.find(expense => expense.id === expenseId);
+  const availableExpenseLines = selectedExpense ? eligibleLines(selectedExpense) : [];
+  const buildItems = (lines: VehicleExpense["lines"]): PurchaseItem[] => lines.map(line => ({
+    catalog_item_id: line.catalogItemId || "", expense_item_id: line.id, description: line.concept,
+    quantity: "1", unit_price: (line.amount - line.allocated).toFixed(2),
+  }));
+  const changeExpense = (id: string) => {
+    const expense = eligibleExpenses.find(row => row.id === id);
+    setExpenseId(expense?.id || "");
+    setItems(expense ? buildItems(eligibleLines(expense)) : [emptyItem()]);
+    setSaveError("");
+  };
 
   const selectExpenseLine = (index: number, lineId: string) => {
-    const line = selectedExpense?.lines.find(item => item.id === lineId);
+    const line = availableExpenseLines.find(item => item.id === lineId);
     if (!line) return;
     updateItem(index, { expense_item_id: line.id, catalog_item_id: line.catalogItemId || "", description: line.concept, quantity: "1", unit_price: String(Math.max(0, line.amount - line.allocated)) });
   };
 
   const updateItem = (index: number, patch: Partial<PurchaseItem>) => setItems(current => current.map((item, i) => i === index ? { ...item, ...patch } : item));
 
-  const selectCatalog = (index: number, id: string) => {
-    const item = catalog.find(c => c.id === id);
-    updateItem(index, { catalog_item_id: id, description: item?.name || "", unit_price: item?.default_cost != null ? String(item.default_cost) : "" });
-  };
-
   const loadExpenseLines = () => {
     if (!selectedExpense) return toast.error("Selecciona primero un gasto del vehículo.");
     if (!availableExpenseLines.length) return toast.error("Todas las partidas de este gasto ya están cubiertas por compras de proveedores.");
-    setItems(availableExpenseLines.map(line => ({ catalog_item_id: line.catalogItemId || "", expense_item_id: line.id, description: line.concept, quantity: "1", unit_price: String(Math.max(0, line.amount - line.allocated)) })));
+    setItems(buildItems(availableExpenseLines));
     toast.success("Partidas del gasto cargadas", { description: `${availableExpenseLines.length} partida(s) disponible(s).` });
   };
 
@@ -145,21 +151,30 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
     } finally { setSavingSupplier(false); }
   };
 
+  const today = getBusinessDateKey(new Date());
+  const expenseHelp = !companyId ? "Selecciona una empresa para ver sus gastos."
+    : !expensesLoaded ? "Cargando gastos de vehículos…"
+    : expenseLoadFailed ? "No se pudieron comprobar las partidas elegibles. Cierra y vuelve a abrir el formulario."
+    : !eligibleExpenses.length ? "No hay gastos de vehículo con partidas elegibles. Primero registra un gasto con partidas vinculadas al catálogo."
+    : !selectedExpense ? "Selecciona un gasto de vehículo para continuar."
+    : null;
+
+  const invalidItem = !items.length || items.some(item =>
+    !availableExpenseLines.some(line => line.id === item.expense_item_id && line.catalogItemId === item.catalog_item_id)
+    || !item.description.trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0
+    || item.unit_price.trim() === "" || !Number.isFinite(Number(item.unit_price)) || Number(item.unit_price) < 0
+  );
+  const purchaseBlock = expenseHelp
+    || (!supplierId ? "Selecciona el proveedor." : null)
+    || (!isFinancialDateNotInFuture(date, today) ? "Ingresa una fecha de compra válida que no sea futura." : null)
+    || (invalidItem ? "Completa la descripción, cantidad y precio de cada partida del gasto." : null)
+    || (paymentMethod === "credit" && !dueDate ? "Ingresa la fecha de vencimiento de la compra a crédito." : null)
+    || (!(total > 0) ? "El total debe ser mayor que cero." : null);
+
   const save = async () => {
+    if (saving) return;
     setSaveError("");
-    if (!companyId) return toast.error("No hay una empresa seleccionada.");
-    if (!supplierId || supplierId === "none") return toast.error("Selecciona el proveedor.");
-    if (!selectedExpense) return toast.error("Selecciona un gasto de vehículo y carga sus partidas antes de registrar la compra.");
-    if (!availableExpenseLines.length) return toast.error("El gasto seleccionado no tiene partidas pendientes de compra.");
-    if (!items.length || items.some(i => !i.expense_item_id || !i.description.trim() || !(Number(i.quantity) > 0) || Number(i.unit_price) < 0)) return toast.error("Cada partida debe corresponder a una partida del gasto operativo.");
-    if (items.some(item => !item.catalog_item_id)) {
-      const message = "Para registrar la compra, usa un gasto cuyas partidas estén vinculadas a artículos del catálogo.";
-      setSaveError(message);
-      return toast.error(message);
-    }
-    if (paymentMethod === "credit" && !dueDate) return toast.error("Una compra a crédito requiere fecha de vencimiento.");
-    if (paymentMethod !== "credit" && dueDate) return toast.error("La fecha de vencimiento solo aplica a compras a crédito.");
-    if (!(total > 0)) return toast.error("El total debe ser mayor que cero.");
+    if (purchaseBlock || !companyId) return toast.error(purchaseBlock || "No hay una empresa seleccionada.");
     setSaving(true);
     try {
       const { error, data } = await supabase.rpc("create_supplier_purchase", {
@@ -182,7 +197,7 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
         router.push(`/dashboard/finanzas/supplier-purchases/${purchase.id}`);
         return;
       }
-      setSupplierId(""); setReference(""); setNotes(""); setDueDate(""); setPaymentMethod("cash"); setItems([emptyItem()]);
+      setSupplierId(""); setReference(""); setNotes(""); setDueDate(""); setPaymentMethod("cash"); changeExpense("");
     } catch (error) {
       const message = error && typeof error === "object" && "message" in error
         ? String((error as { message?: unknown }).message || "Error inesperado al registrar la compra.")
@@ -199,7 +214,7 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto border-white/10 bg-[#080a0f] p-0 text-white shadow-2xl sm:rounded-[24px]">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:w-[calc(100vw-2rem)] sm:max-w-5xl border-white/10 bg-[#080a0f] p-0 text-white shadow-2xl sm:rounded-[24px]">
         <div className="relative min-h-full space-y-5 overflow-hidden rounded-[18px] bg-[#080a0f] p-4 pb-24 text-white sm:space-y-6 sm:p-6 sm:pb-8 lg:p-7">
       <div className="pointer-events-none absolute inset-0 opacity-[0.03] [background-image:linear-gradient(rgba(255,255,255,.35)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.35)_1px,transparent_1px)] [background-size:72px_72px]" />
       <div className="relative z-10 space-y-5 sm:space-y-6">
@@ -209,8 +224,8 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
               <span className="h-1.5 w-1.5 rounded-full bg-[#d7ff3f] shadow-[0_0_12px_#d7ff3f]" />
               Finanzas
             </div>
-            <h1 className="font-heading text-2xl font-semibold tracking-[-0.04em] text-white sm:text-3xl">Compras a proveedores</h1>
-            <p className="mt-1 text-sm text-white/40">Registra la compra y vincula partidas con el gasto del vehículo</p>
+            <DialogTitle className="font-heading text-2xl font-semibold tracking-[-0.04em] text-white sm:text-3xl">Compras a proveedores</DialogTitle>
+            <DialogDescription className="mt-1 text-sm text-white/40">Registra la compra y vincula partidas con el gasto del vehículo</DialogDescription>
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#d7ff3f]/15 bg-[#d7ff3f]/[0.08] text-[#d7ff3f]">
             <ShoppingCart className="h-5 w-5" strokeWidth={1.75} />
@@ -242,16 +257,16 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
                 </div>
                 <p className="text-[11px] text-white/35">¿No aparece? Usa + para crearlo sin salir de la compra.</p>
               </div>
-              <div className="space-y-2"><Label className="text-white/50">Fecha</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} className="border-white/10 bg-white/[0.03] text-white" /></div>
+              <div className="space-y-2"><Label htmlFor="supplier-purchase-date" className="text-white/50">Fecha</Label><Input id="supplier-purchase-date" type="date" lang="es-MX" max={today} value={date} onChange={e => setDate(e.target.value)} className="border-white/10 bg-white/[0.03] text-white" /></div>
               <div className="space-y-2"><Label className="text-white/50">Referencia / factura</Label><Input value={reference} onChange={e => setReference(e.target.value)} placeholder="Opcional" className="border-white/10 bg-white/[0.03] text-white" /></div>
               <div className="space-y-2">
                 <Label className="text-white/50">Forma de pago</Label>
-                <Select value={paymentMethod} onValueChange={v => setPaymentMethod(v as PaymentMethod)}>
+                <Select value={paymentMethod} onValueChange={v => { setPaymentMethod(v as PaymentMethod); if (v !== "credit") setDueDate(""); }}>
                   <SelectTrigger className="border-white/10 bg-white/[0.03] text-white"><SelectValue /></SelectTrigger>
                   <SelectContent>{Object.entries(paymentLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              {paymentMethod === "credit" && <div className="space-y-2"><Label className="text-white/50">Vencimiento</Label><Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} className="border-white/10 bg-white/[0.03] text-white" /></div>}
+              {paymentMethod === "credit" && <div className="space-y-2"><Label htmlFor="supplier-purchase-due" className="text-white/50">Vencimiento</Label><Input id="supplier-purchase-due" type="date" lang="es-MX" value={dueDate} onChange={e => setDueDate(e.target.value)} className="border-white/10 bg-white/[0.03] text-white" /></div>}
               <div className="space-y-2 sm:col-span-2 lg:col-span-2"><Label className="text-white/50">Notas</Label><Input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Opcional" className="border-white/10 bg-white/[0.03] text-white" /></div>
             </div>
             <div className="space-y-3 rounded-[16px] border border-white/[0.07] bg-white/[0.03] p-3 sm:p-4">
@@ -263,18 +278,20 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
                 </div>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
-                <Select value={expenseId || "none"} onValueChange={v => setExpenseId(v === "none" ? "" : v)}>
+                <Select value={selectedExpense?.id || "none"} onValueChange={changeExpense} disabled={!eligibleExpenses.length}>
                   <SelectTrigger className="min-w-0 flex-1 border-white/10 bg-white/[0.03] text-white"><SelectValue placeholder="Seleccionar gasto del vehículo..." /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Seleccionar gasto...</SelectItem>
-                    {expenses.map(expense => <SelectItem key={expense.id} value={expense.id}>{expense.vehicleName} · {expense.description} · {formatDate(expense.date)}</SelectItem>)}
+                    {eligibleExpenses.map(expense => <SelectItem key={expense.id} value={expense.id}>{expense.vehicleName} · {expense.description} · {formatDate(expense.date)}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <Button type="button" variant="outline" onClick={loadExpenseLines} disabled={!expenseId || !availableExpenseLines.length} className="border-white/10 bg-transparent text-white/70 hover:bg-white/[0.06] hover:text-white">
+                <Button type="button" variant="outline" onClick={loadExpenseLines} disabled={!selectedExpense} className="border-white/10 bg-transparent text-white/70 hover:bg-white/[0.06] hover:text-white">
                   <Search className="mr-2 h-4 w-4" strokeWidth={1.75} />Cargar partidas
                 </Button>
               </div>
             </div>
+            {expenseHelp && <p role="status" className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">{expenseHelp}</p>}
+            {selectedExpense && <>
             <div className="space-y-3">
               <div className="hidden grid-cols-[1.7fr_.7fr_1fr_1fr_auto] gap-2 px-3 text-[10px] font-semibold uppercase tracking-wide text-white/35 md:grid">
                 <span>Partida del gasto</span><span>Cantidad</span><span>Precio unitario</span><span>Total</span><span />
@@ -286,7 +303,7 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
                       <Label className="text-white/50 md:hidden">Artículo / concepto</Label>
                       <span className="rounded-full border border-white/10 bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/50 md:hidden">Partida {index + 1}</span>
                     </div>
-                    <Select value={item.expense_item_id || "none"} onValueChange={v => v === "none" ? updateItem(index, { expense_item_id: "" }) : selectExpenseLine(index, v)}>
+                    <Select value={item.expense_item_id || "none"} onValueChange={v => v === "none" ? updateItem(index, emptyItem()) : selectExpenseLine(index, v)}>
                       <SelectTrigger className="w-full min-w-0 border-white/10 bg-white/[0.03] text-white"><SelectValue placeholder={selectedExpense ? "Seleccionar partida del gasto..." : "Selecciona primero el gasto"} /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">Seleccionar partida...</SelectItem>
@@ -319,6 +336,7 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
                 <p className="font-heading text-2xl font-semibold tabular-nums tracking-tight text-white">{formatCurrency(total)}</p>
               </div>
             </div>
+            </>}
             {saveError && (
               <div className="flex items-start gap-3 rounded-[16px] border border-rose-400/25 bg-rose-400/[0.06] p-3 text-sm">
                 <AlertCircle className="h-5 w-5 shrink-0 text-rose-300" strokeWidth={1.75} />
@@ -326,10 +344,11 @@ export function SupplierPurchasesForm({ open, onOpenChange }: { open: boolean; o
               </div>
             )}
             <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-              {paymentMethod === "credit" ? (
+              {paymentMethod === "credit" && !purchaseBlock ? (
                 <span className="inline-flex items-center rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1 text-[11px] font-semibold text-amber-300">Generará CxP por {formatCurrency(total)}</span>
               ) : (<span />)}
-              <Button onClick={save} disabled={saving} className="h-11 rounded-xl bg-[#d7ff3f] px-5 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90 disabled:opacity-60">
+              {selectedExpense && purchaseBlock && <p role="status" className="text-sm text-amber-200">{purchaseBlock}</p>}
+              <Button onClick={save} disabled={saving || Boolean(purchaseBlock)} className="h-11 rounded-xl bg-[#d7ff3f] px-5 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90 disabled:opacity-60">
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" strokeWidth={1.75} /> : <Building2 className="mr-2 h-4 w-4" strokeWidth={1.75} />}
                 Registrar compra
               </Button>

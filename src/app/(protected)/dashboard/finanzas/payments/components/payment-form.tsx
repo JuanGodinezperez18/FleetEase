@@ -73,9 +73,14 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
   const [pendingCreditPayments, setPendingCreditPayments] = useState<PendingCreditPayment[]>([]);
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
-  const [supplierPayables, setSupplierPayables] = useState<SupplierPayable[]>([]);
+  const [supplierPayableResult, setSupplierPayableResult] = useState<{ key: string; rows: SupplierPayable[]; failed: boolean } | null>(null);
   const companyId = selectedCompanyId || currentUser?.companyId || null;
   const actorId = currentUser?.uid;
+  const supplierPayableKey = companyId && kind === "supplier_payment" && entityId
+    ? JSON.stringify([companyId, entityId, date])
+    : null;
+  const matchingSupplierResult = supplierPayableResult?.key === supplierPayableKey ? supplierPayableResult : null;
+  const supplierPayables = matchingSupplierResult?.rows ?? [];
   const visiblePendingPayments = pendingCreditPayments.filter(({ payment }) =>
     payment.companyId === companyId && payment.actorId === actorId);
 
@@ -104,22 +109,28 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
 
   useEffect(() => {
     let cancelled = false;
-    if (!companyId || kind !== "supplier_payment" || !entityId) { setSupplierPayables([]); return; }
+    if (!companyId || !supplierPayableKey) { setSupplierPayableResult(null); return; }
+    setSupplierPayableResult(null);
+    const fail = (error: unknown) => {
+      if (cancelled) return;
+      console.error("[FleetEase] supplier payables load failed", error);
+      setSupplierPayableResult({ key: supplierPayableKey, rows: [], failed: true });
+    };
     void (async () => {
       const { data, error } = await supabase.from("accounts_payable").select("id,supplier_purchase_id,source_financial_record_id,original_amount,due_date,status,supplier_purchases(purchase_date,reference,total)").eq("company_id", companyId).eq("party_type", "supplier").eq("party_id", entityId).eq("is_deleted", false).in("status", ["pending", "partially_paid"]).order("due_date", { ascending: true, nullsFirst: false });
       if (cancelled) return;
-      if (error) { console.error("[FleetEase] supplier payables load failed", error); setSupplierPayables([]); return; }
+      if (error) { fail(error); return; }
       const rows = (data || []) as any[];
       const sourceIds = rows.map(r => r.source_financial_record_id).filter(Boolean);
       let paymentLinks: any[] = [];
-      if (sourceIds.length) { const lr = await supabase.from("financial_record_links").select("target_financial_record_id,amount_applied,source_financial_record_id").eq("company_id", companyId).in("target_financial_record_id", sourceIds).eq("relationship_type", "supplier_payment_to_financial_record"); if (!lr.error) paymentLinks = lr.data || []; }
+      if (sourceIds.length) { const lr = await supabase.from("financial_record_links").select("target_financial_record_id,amount_applied,source_financial_record_id").eq("company_id", companyId).in("target_financial_record_id", sourceIds).eq("relationship_type", "supplier_payment_to_financial_record"); if (lr.error) { fail(lr.error); return; } paymentLinks = lr.data || []; }
       const recordsById = new Map(financialRecords.map(r => [r.id, r]));
       const applied = new Map<string, number>();
       for (const link of paymentLinks) { const payment = recordsById.get(link.source_financial_record_id); if (!payment || payment.isDeleted) continue; applied.set(link.target_financial_record_id, (applied.get(link.target_financial_record_id) || 0) + Number(link.amount_applied ?? payment.amount ?? 0)); }
-      if (!cancelled) setSupplierPayables(rows.map(r => { const p = r.supplier_purchases; const total = Number(r.original_amount || p?.total || 0); return { id:r.id, purchaseId:r.supplier_purchase_id || null, sourceFinancialRecordId:r.source_financial_record_id || null, purchaseDate:p?.purchase_date || null, reference:p?.reference || null, total, dueDate:r.due_date || null, status:r.status, outstanding:Math.max(0,total-(applied.get(r.source_financial_record_id) || 0)) }; }).filter(r => r.outstanding > 0.009 && recordDateOnOrBefore(r.purchaseDate, date)));
-    })();
+      if (!cancelled) setSupplierPayableResult({ key: supplierPayableKey, failed: false, rows: rows.map(r => { const p = r.supplier_purchases; const total = Number(r.original_amount || p?.total || 0); return { id:r.id, purchaseId:r.supplier_purchase_id || null, sourceFinancialRecordId:r.source_financial_record_id || null, purchaseDate:p?.purchase_date || null, reference:p?.reference || null, total, dueDate:r.due_date || null, status:r.status, outstanding:Math.max(0,total-(applied.get(r.source_financial_record_id) || 0)) }; }).filter(r => r.outstanding > 0.009 && recordDateOnOrBefore(r.purchaseDate, date)) });
+    })().catch(fail);
     return () => { cancelled = true; };
-  }, [companyId, kind, entityId, financialRecords, date]);
+  }, [companyId, supplierPayableKey, entityId, financialRecords, date]);
 
   const paymentCategory = useMemo(() => {
     const aliases: Record<PaymentKind, string[]> = {
@@ -209,6 +220,13 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
   const selectedPartner = useMemo(() => kind === "partner_payment" ? partners.find(p => p.id === entityId && !p.isDeleted) : null, [partners, entityId, kind]);
   const selectedTarget = targets.find(r => r.id === targetId);
   const selectedSupplierPayable = kind === "supplier_payment" ? supplierPayables.find(r => r.id === targetId) : null;
+  const supplierPaymentBlock = kind !== "supplier_payment" ? null
+    : !entityId ? "Selecciona un proveedor para ver sus compras pendientes."
+    : !matchingSupplierResult ? "Cargando compras pendientes…"
+    : matchingSupplierResult.failed ? "No se pudieron consultar las compras pendientes. Vuelve a seleccionar el proveedor."
+    : !supplierPayables.length ? "Este proveedor no tiene compras pendientes para la fecha seleccionada."
+    : !selectedSupplierPayable ? "Selecciona la compra o factura pendiente a la que se aplicará el pago."
+    : null;
   const depositAvailable = kind === "client_payment" ? (depositAvailableByClient.get(entityId) || 0) : 0;
   const applyingDeposit = kind === "client_payment" && paymentSource === "security_deposit";
   const depositBlocked = applyingDeposit && (!entityId || depositAvailable <= 0);
@@ -446,7 +464,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                         ? "Cliente"
                         : "Proveedor"}
                     </Label>
-                    <Select value={entityId} onValueChange={v => { setEntityId(v); setTargetId(""); }}>
+                    <Select value={entityId} onValueChange={v => { setEntityId(v); setTargetId(""); if (kind === "supplier_payment") setAmount(""); }}>
                       <SelectTrigger aria-label={kind === "client_payment" || kind === "security_deposit_refund" || kind === "multa_payment" ? "Cliente" : kind === "credit_payment" ? "Crédito / Cliente" : kind === "partner_payment" ? "Socio" : "Proveedor"} className="border-white/10 bg-white/[0.03] text-white">
                         <SelectValue placeholder="Seleccionar..." />
                       </SelectTrigger>
@@ -466,9 +484,10 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                     <div className="space-y-2 md:col-span-2">
                       <Label className="text-white/50">Compra / factura pendiente</Label>
                       <Select value={targetId} onValueChange={v => { setTargetId(v); const p = supplierPayables.find(row => row.id === v); setAmount(p ? p.outstanding.toFixed(2) : ""); }} disabled={!entityId || supplierPayables.length === 0}>
-                        <SelectTrigger aria-label="Compra o factura pendiente" className="border-white/10 bg-white/[0.03] text-white"><SelectValue placeholder={supplierPayables.length ? "Seleccionar compra pendiente..." : "No hay compras pendientes"} /></SelectTrigger>
+                        <SelectTrigger aria-label="Compra o factura pendiente" className="border-white/10 bg-white/[0.03] text-white"><SelectValue placeholder="Seleccionar compra pendiente..." /></SelectTrigger>
                         <SelectContent>{supplierPayables.map(row => <SelectItem key={row.id} value={row.id}>{(row.reference || "Compra sin referencia") + " · " + (row.purchaseDate ? formatDate(row.purchaseDate) : "Sin fecha") + " · Pendiente " + formatCurrency(row.outstanding)}</SelectItem>)}</SelectContent>
                       </Select>
+                      {supplierPaymentBlock && <p role="status" className="text-sm text-amber-200">{supplierPaymentBlock}</p>}
                       {selectedSupplierPayable && <p className="text-xs text-white/35">Total de compra: {formatCurrency(selectedSupplierPayable.total)}{selectedSupplierPayable.dueDate ? " · Vence " + formatDate(selectedSupplierPayable.dueDate) : ""}</p>}
                     </div>
                   )}
@@ -609,6 +628,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                         setAmount(raw);
                       }}
                       placeholder="0.00"
+                      disabled={Boolean(supplierPaymentBlock)}
                       className="border-white/10 bg-white/[0.03] text-white"
                     />
                   </div>
@@ -682,7 +702,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                   <div className="md:col-span-2 sticky bottom-0 z-10 -mx-1 flex justify-end border-t border-[var(--fe-border)] bg-[var(--fe-surface)] px-1 pt-3 pb-1">
                     <Button
                       onClick={() => void savePayment()}
-                      disabled={saving || depositBlocked}
+                      disabled={saving || depositBlocked || Boolean(supplierPaymentBlock)}
                       className="h-11 rounded-xl bg-[#d7ff3f] px-5 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90 disabled:opacity-60"
                     >
                       {saving ? (
