@@ -9,8 +9,9 @@ export interface SubscriptionStatus {
   maxVehicles: number;
   maxUsers: number;
   currentPeriodEnd?: string;
-  vehicleCount: number;
-  subscription: { status: string; currentPeriodEnd: string; cancelAtPeriodEnd: boolean } | null;
+  vehicleCount: number | null;
+  userCount: number | null;
+  subscription: { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
 }
 
 export function useSubscription() {
@@ -33,7 +34,7 @@ export function useSubscription() {
       console.error('Error fetching subscription status:', error);
       // Fail closed: nunca conceder Starter/Pro por un error de consulta.
       // Free permanente: 1 vehículo, 1 usuario.
-      setSubscription({ plan: 'free', maxVehicles: 1, maxUsers: 1, vehicleCount: 0, subscription: null });
+      setSubscription({ plan: 'free', maxVehicles: 1, maxUsers: 1, vehicleCount: null, userCount: null, subscription: null });
     } finally {
       setLoading(false);
     }
