@@ -1,7 +1,9 @@
 'use client';
 
-import { Suspense, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useCallback, useState } from 'react';
+import { usePlanCapacity } from '@/hooks/use-plan-capacity';
+import { useAuth } from '@/contexts/auth-provider';
+import { useData } from '@/hooks/use-data';
 import { FormModal } from '@/components/common/form-modal';
 import { FloatingActionButton } from '@/components/layout/floating-action-button';
 import type { QuickActionModal } from '../hooks/use-dashboard-page';
@@ -53,12 +55,21 @@ export function QuickActions({
   onMileageSubmit,
   modalTitles,
 }: QuickActionsProps) {
-  const router = useRouter();
+  const { currentUser } = useAuth();
+  const { selectedCompanyId } = useData();
+  const companyId = currentUser?.role === 'superAdmin'
+    ? selectedCompanyId || currentUser.companyId
+    : currentUser?.companyId;
+  const { checkCapacity } = usePlanCapacity();
+  const [vehicleCompanyId, setVehicleCompanyId] = useState<string | null>(null);
   const handleSuccess = useCallback(() => onCloseModal(), [onCloseModal]);
-  const handleOpenAction = useCallback((action: string) => {
-    // Pagos se abre como modal (formulario), igual que ingresos/gastos
+  const handleOpenAction = useCallback(async (action: string) => {
+    if (action === 'vehicle') {
+      if (!(await checkCapacity('vehicles', companyId))) return;
+      setVehicleCompanyId(companyId ?? null);
+    }
     onOpenModal(action);
-  }, [onOpenModal]);
+  }, [checkCapacity, companyId, onOpenModal]);
 
   const incomeCategories = useCallback(
     () => incomeAndPaymentCategories.filter((category: any) => category.type === 'income'),
@@ -103,7 +114,7 @@ export function QuickActions({
               <ClientForm onSubmit={onClientSubmit} initialData={null} vehicles={vehicles} companies={companies} isSubmitting={isSubmittingForm} onClose={onCloseModal} />
             )}
             {quickActionModal === 'vehicle' && (
-              <VehicleForm onSuccess={handleSuccess} onSubmit={onVehicleSubmit} onOpenPartnerModal={() => {}} isSubmitting={isSubmittingForm} onClose={onCloseModal} />
+              <VehicleForm companyIdForCreation={vehicleCompanyId} onSuccess={handleSuccess} onSubmit={onVehicleSubmit} onOpenPartnerModal={() => {}} isSubmitting={isSubmittingForm} onClose={onCloseModal} />
             )}
             {quickActionModal === 'mileage' && (
               <MileageLogForm onSubmit={onMileageSubmit} companies={companies} isSubmitting={isSubmittingForm} onClose={onCloseModal} />

@@ -78,17 +78,17 @@ export default function SubscriptionPage() {
   const currentPlan = getSafePlan(subscription?.plan);
   const currentPlanConfig: PlanConfig = plans[currentPlan];
 
-  const vehicleUsage = subscription?.vehicleCount ?? 0;
+  const vehicleUsage = subscription?.vehicleCount ?? null;
   const vehicleLimit = subscription?.maxVehicles ?? currentPlanConfig.maxVehicles;
   const vehiclePercentage =
     vehicleLimit === -1
       ? 100
-      : Math.min((vehicleUsage / Math.max(vehicleLimit, 1)) * 100, 100);
+      : Math.min(((vehicleUsage ?? 0) / Math.max(vehicleLimit, 1)) * 100, 100);
 
-  const userCount = 1;
+  const userCount = subscription?.userCount ?? null;
   const userLimit = subscription?.maxUsers ?? currentPlanConfig.maxUsers;
   const userPercentage =
-    userLimit === -1 ? 100 : Math.min((userCount / Math.max(userLimit, 1)) * 100, 100);
+    userLimit === -1 ? 100 : Math.min(((userCount ?? 0) / Math.max(userLimit, 1)) * 100, 100);
 
   const handleUpgrade = async (planId: PlanType) => {
     if (!company?.id) {
@@ -150,7 +150,7 @@ export default function SubscriptionPage() {
                   </h2>
                   <span className="rounded-full border border-[#d7ff3f]/20 bg-[#d7ff3f]/10 px-2 py-0.5 text-[10px] font-semibold text-[#d7ff3f]">
                     {currentPlan === 'free'
-                      ? 'Prueba gratis'
+                      ? 'Gratis para siempre'
                       : `$${currentPlanConfig.price}/${currentPlanConfig.period}`}
                   </span>
                 </div>
@@ -167,12 +167,12 @@ export default function SubscriptionPage() {
                   Vehículos
                 </span>
                 <span className="tabular-nums text-white/85">
-                  {vehicleUsage} / {vehicleLimit === -1 ? '∞' : vehicleLimit}
+                  {vehicleUsage === null ? 'No disponible' : `${vehicleUsage} / ${vehicleLimit === -1 ? '∞' : vehicleLimit}`}
                 </span>
               </div>
-              <Progress value={vehiclePercentage} className="h-1.5 bg-white/10" />
-              {vehiclePercentage >= 90 && vehicleLimit !== -1 && (
-                <p className="text-[11px] text-amber-300">Cerca del límite de vehículos</p>
+              {vehicleUsage !== null && <Progress value={vehiclePercentage} className="h-1.5 bg-white/10" />}
+              {vehicleUsage !== null && vehiclePercentage >= 90 && vehicleLimit !== -1 && (
+                <p className="text-[11px] text-amber-300">{vehicleUsage >= vehicleLimit ? 'Límite de vehículos alcanzado' : 'Cerca del límite de vehículos'}</p>
               )}
             </div>
             <div className="space-y-2 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3.5">
@@ -182,17 +182,17 @@ export default function SubscriptionPage() {
                   Usuarios
                 </span>
                 <span className="tabular-nums text-white/85">
-                  {userCount} / {userLimit === -1 ? '∞' : userLimit}
+                  {userCount === null ? 'No disponible' : `${userCount} / ${userLimit === -1 ? '∞' : userLimit}`}
                 </span>
               </div>
-              <Progress value={userPercentage} className="h-1.5 bg-white/10" />
-              {userPercentage >= 90 && userLimit !== -1 && (
-                <p className="text-[11px] text-amber-300">Cerca del límite de usuarios</p>
+              {userCount !== null && <Progress value={userPercentage} className="h-1.5 bg-white/10" />}
+              {userCount !== null && userPercentage >= 90 && userLimit !== -1 && (
+                <p className="text-[11px] text-amber-300">{userCount >= userLimit ? 'Límite de usuarios alcanzado' : 'Cerca del límite de usuarios'}</p>
               )}
             </div>
           </div>
 
-          {subscription?.subscription && (
+          {subscription?.subscription?.currentPeriodEnd && (
             <div className="mt-4 flex flex-wrap gap-4 text-xs text-white/45">
               <span className="flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -324,7 +324,7 @@ export default function SubscriptionPage() {
                         {plan.id === 'enterprise'
                           ? 'Contactar'
                           : plan.id === 'free'
-                            ? 'Prueba gratis'
+                            ? 'Gratis para siempre'
                             : 'Mejorar plan'}
                         <ArrowRight className="ml-1.5 h-3.5 w-3.5" strokeWidth={1.75} />
                       </>

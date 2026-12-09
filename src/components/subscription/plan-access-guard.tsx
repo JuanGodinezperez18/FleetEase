@@ -43,11 +43,10 @@ export function PlanAccessGuard({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; };
   }, [pathname]);
 
-  if (loading) return <>{children}</>;
-  if (currentUser?.role === 'superAdmin') return <>{children}</>;
-
   const protectedRoute = PROTECTED_ROUTES[pathname];
-  if (!protectedRoute || isRouteAvailable(plan, pathname)) return <>{children}</>;
+  if (!protectedRoute || currentUser?.role === 'superAdmin') return <>{children}</>;
+  if (loading) return <p role="status" className="p-6 text-sm">Comprobando acceso del plan…</p>;
+  if (isRouteAvailable(plan, pathname)) return <>{children}</>;
 
   return (
     <div className="flex min-h-[55vh] items-center justify-center p-6">
@@ -58,7 +57,7 @@ export function PlanAccessGuard({ children }: { children: React.ReactNode }) {
         <p className="mt-5 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/35">Función de tu plan</p>
         <h1 className="mt-2 text-xl font-semibold text-white">{protectedRoute.label}</h1>
         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-white/45">
-          Esta función requiere Pro o Enterprise. Tu plan actual es <strong className="text-white/70">{plans[plan].name}</strong>.
+          Esta función no está incluida en tu plan actual: <strong className="text-white/70">{plans[plan].name}</strong>.
         </p>
         <Button
           className="mt-6 h-11 rounded-xl bg-[#d7ff3f] px-5 text-xs font-semibold text-black hover:bg-[#c8f02e]"

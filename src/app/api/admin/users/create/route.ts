@@ -11,6 +11,7 @@ import {
   phoneSchema,
 } from '@/lib/security/validation';
 import type { Database } from '@/lib/supabase';
+import { quotaLimit, quotaMessage, quotaPlan, quotaReached } from '@/lib/plan-capacity';
 
 const createUserSchema = z.object({
   email: emailSchema,
@@ -21,12 +22,6 @@ const createUserSchema = z.object({
   companyId: idSchema.optional(),
   partnerAccess: z.array(z.string().max(120)).max(100).optional(),
 });
-
-const PLAN_DEFAULTS: Record<string, { maxUsers: number }> = {
-  starter: { maxUsers: 1 },
-  pro: { maxUsers: 3 },
-  enterprise: { maxUsers: -1 },
-};
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,28 +69,27 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, message: 'Compañía no encontrada.' }, { status: 404 });
       }
 
-      const plan = company.plan || 'starter';
-      const configuredLimit = company.max_users;
-      const maxUsers = configuredLimit ?? PLAN_DEFAULTS[plan]?.maxUsers ?? PLAN_DEFAULTS.starter.maxUsers;
+      const plan = quotaPlan(company.plan);
+      const maxUsers = quotaLimit(plan, 'users', company.max_users);
 
-      if (maxUsers !== -1) {
+      if (maxUsers !== null) {
         const { count, error: countError } = await supabaseAdmin
           .from('users')
           .select('id', { count: 'exact', head: true })
           .eq('company_id', companyId)
-          .eq('is_deleted', false)
+          .or('is_deleted.is.null,is_deleted.eq.false')
           .neq('role', 'super_admin');
 
-        if (countError) {
+        if (countError || count === null) {
           console.error('[Create User API] Count error:', countError);
           return NextResponse.json({ success: false, message: 'No se pudo validar el límite de usuarios.' }, { status: 500 });
         }
 
-        if ((count ?? 0) >= maxUsers) {
+        if (quotaReached(maxUsers, count)) {
           return NextResponse.json({
             success: false,
             code: 'PLAN_USER_LIMIT_REACHED',
-            message: `Has alcanzado el límite de ${maxUsers} usuarios de tu plan ${plan}. Actualiza tu plan para agregar más usuarios.`,
+            message: quotaMessage('users', plan, maxUsers),
           }, { status: 409 });
         }
       }

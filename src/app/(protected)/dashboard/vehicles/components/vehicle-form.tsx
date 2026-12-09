@@ -81,6 +81,7 @@ export type VehicleFormValues = z.infer<ReturnType<typeof createVehicleSchema>>;
 interface VehicleFormProps {
   onSuccess: () => void;
   onSubmit: (data: VehicleFormValues) => void;
+  companyIdForCreation?: string | null;
   initialData?: Partial<Vehicle> | null;
   onOpenPartnerModal: (companyId: string) => void;
   isSubmitting: boolean;
@@ -91,7 +92,7 @@ export interface VehicleFormHandles {
     submit: () => void;
 }
 
-export const VehicleForm: React.FC<VehicleFormProps> = ({ onSuccess, onSubmit, initialData, onOpenPartnerModal, isSubmitting, onClose }) => {
+export const VehicleForm: React.FC<VehicleFormProps> = ({ onSuccess, onSubmit, initialData, companyIdForCreation, onOpenPartnerModal, isSubmitting, onClose }) => {
     const { clients, partners, credits, rawVehicles, addVehicle, updateVehicle } = useData();
     const { currentUser } = useAuth();
 
@@ -120,10 +121,10 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ onSuccess, onSubmit, i
       imageUrl: initialData?.imageUrl ? [initialData.imageUrl as string] : [],
       circulationCardUrl: initialData?.circulationCardUrl ? [initialData.circulationCardUrl as string] : [],
       insurancePolicyDocumentUrl: initialData?.insurancePolicyDocumentUrl ? [initialData.insurancePolicyDocumentUrl as string] : [],
-      companyId: initialData?.companyId || currentUser?.companyId || null,
+      companyId: initialData ? initialData.companyId ?? null : companyIdForCreation ?? currentUser?.companyId ?? null,
       gpsPhoneNumber: initialData?.gpsPhoneNumber || "",
       gpsPhoneCompany: initialData?.gpsPhoneCompany || "",
-    }), [initialData, currentUser]);
+    }), [initialData, companyIdForCreation, currentUser]);
 
     const form = useForm<VehicleFormValues>({
         resolver: zodResolver(vehicleSchema) as Resolver<VehicleFormValues, any, VehicleFormValues>,

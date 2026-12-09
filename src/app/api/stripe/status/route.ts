@@ -3,7 +3,8 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { getStripe } from '@/lib/stripe';
-import { plans, type PlanType } from '@/config/plans';
+import { quotaLimit, quotaPlan } from '@/lib/plan-capacity';
+import { supabaseAdmin } from '@/lib/admin-api-auth';
 
 async function createClient() {
   const cookieStore = await cookies();
@@ -14,12 +15,11 @@ async function createClient() {
 
 export async function GET() {
   try {
-    const stripe = getStripe();
     const supabase = await createClient();
-    const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-    if (sessionError || !session) return NextResponse.json({ success: false, error: 'No autenticado' }, { status: 401 });
+    const { data: { user }, error: userAuthError } = await supabase.auth.getUser();
+    if (userAuthError || !user) return NextResponse.json({ success: false, error: 'No autenticado' }, { status: 401 });
 
-    const { data: userRecord, error: userError } = await supabase.from('users').select('company_id').eq('id', session.user.id).single();
+    const { data: userRecord, error: userError } = await supabase.from('users').select('company_id').eq('id', user.id).or('is_deleted.is.null,is_deleted.eq.false').single();
     if (userError || !userRecord) return NextResponse.json({ success: false, error: 'Usuario no encontrado' }, { status: 404 });
     const companyId = userRecord.company_id;
     if (!companyId) return NextResponse.json({ success: false, error: 'Usuario sin compania asignada' }, { status: 400 });
@@ -29,17 +29,22 @@ export async function GET() {
       .eq('id', companyId).single();
     if (companyError || !companyRecord) return NextResponse.json({ success: false, error: 'Compania no encontrada' }, { status: 404 });
 
-    const { count: vehicleCount } = await supabase.from('vehicles').select('*', { count: 'exact', head: true }).eq('company_id', companyId).eq('is_deleted', false);
-    const rawPlan = companyRecord.plan as string | null;
-    const plan: PlanType = rawPlan && rawPlan in plans ? rawPlan as PlanType : 'free';
-    const maxVehicles = companyRecord.max_vehicles ?? plans[plan].maxVehicles;
-    const maxUsers = companyRecord.max_users ?? plans[plan].maxUsers;
-    const currentVehicleCount = vehicleCount ?? 0;
+    const plan = quotaPlan(companyRecord.plan);
+    const maxVehicles = quotaLimit(plan, 'vehicles', companyRecord.max_vehicles) ?? -1;
+    const maxUsers = quotaLimit(plan, 'users', companyRecord.max_users) ?? -1;
+    // Only count aggregate usage for the authenticated user's company, with
+    // the same filters as the capacity check and the database trigger.
+    const [vehicles, users] = await Promise.all([
+      supabaseAdmin.from('vehicles').select('id', { count: 'exact', head: true })
+        .eq('company_id', companyId).or('is_deleted.is.null,is_deleted.eq.false'),
+      supabaseAdmin.from('users').select('id', { count: 'exact', head: true })
+        .eq('company_id', companyId).or('is_deleted.is.null,is_deleted.eq.false').neq('role', 'super_admin'),
+    ]);
 
     let subscriptionDetails: { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null = null;
-    if (companyRecord.stripe_subscription_id) {
+    if (plan !== 'free' && companyRecord.stripe_subscription_id) {
       try {
-        const subscription = await stripe.subscriptions.retrieve(companyRecord.stripe_subscription_id);
+        const subscription = await getStripe().subscriptions.retrieve(companyRecord.stripe_subscription_id);
         subscriptionDetails = {
           status: subscription.status,
           currentPeriodEnd: subscription.items.data[0]?.current_period_end ? new Date(subscription.items.data[0]!.current_period_end * 1000).toISOString() : null,
@@ -64,7 +69,8 @@ export async function GET() {
       plan,
       maxVehicles,
       maxUsers,
-      vehicleCount: currentVehicleCount,
+      vehicleCount: vehicles.error ? null : vehicles.count,
+      userCount: users.error ? null : users.count,
       trialEndsAt: plan === 'free' ? null : companyRecord.trial_ends_at,
       showsAds: false,
       subscription: subscriptionDetails,
