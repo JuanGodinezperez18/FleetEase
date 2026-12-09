@@ -41,9 +41,9 @@ export default function VehicleAssignmentsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const preselectedVehicleId = searchParams.get('vehicleId') || undefined;
-  const from = searchParams.get('from');
-  const origin = from === 'credits' ? { href: '/dashboard/credits', label: 'Volver a Créditos' }
-    : from === 'mileage' ? { href: '/dashboard/mileage', label: 'Volver a Kilometraje' }
+  const flowSource = searchParams.get('from');
+  const origin = flowSource === 'credits' ? { href: '/dashboard/credits', label: 'Volver a Créditos' }
+     : flowSource === 'mileage' ? { href: '/dashboard/mileage', label: 'Volver a Kilometraje' }
     : null;
   const requestedClientId = origin && searchParams.get('action') === 'new'
     ? searchParams.get('clientId')
