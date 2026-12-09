@@ -5,11 +5,10 @@ import Stripe from 'stripe';
 import { getStripe } from '@/lib/stripe';
 import { quotaLimit, quotaPlan } from '@/lib/plan-capacity';
 import { supabaseAdmin } from '@/lib/admin-api-auth';
-import type { Database } from '@/lib/supabase';
 
 async function createClient() {
   const cookieStore = await cookies();
-  return createServerClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+  return createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: { get(name: string) { return cookieStore.get(name)?.value; }, set() {}, remove() {} },
   });
 }
