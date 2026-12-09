@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/supabase';
-import { internalError } from '@/lib/security/api-error';
+import { buildMaintenanceNotification } from '@/lib/maintenance-notification-record';
 
 type SupabaseAdminClient = ReturnType<typeof createClient<Database>>;
 
@@ -26,25 +26,7 @@ function getSupabase(): SupabaseAdminClient {
 
 const BATCH_SIZE = 100;
 
-interface Vehicle {
-  id: string;
-  plate: string;
-  company_id: string;
-  client_id: string;
-  partner_id: string | null;
-  current_mileage: number | null;
-  last_maintenance_mileage: number | null;
-  maintenance_interval: number | null;
-}
-
-interface NotificationRecord {
-  uid: string;
-  type: string;
-  message: string;
-  date: string;
-  is_read: boolean;
-  company_id: string;
-}
+type NotificationRecord = ReturnType<typeof buildMaintenanceNotification>;
 
 async function verifyAuth(request: NextRequest): Promise<boolean> {
   const authHeader = request.headers.get('authorization');
@@ -59,9 +41,10 @@ async function insertNotificationsBatched(
   let sent = 0;
   for (let i = 0; i < notifications.length; i += BATCH_SIZE) {
     const batch = notifications.slice(i, i + BATCH_SIZE);
-    const { error } = await supabase.from('notifications').insert(batch);
-    if (error) console.error('Error inserting notification batch:', error);
-    else sent += batch.length;
+    const { error, count } = await supabase.from('notifications')
+      .upsert(batch, { onConflict: 'id', ignoreDuplicates: true, count: 'exact' });
+    if (error) throw error;
+    sent += count ?? 0;
   }
   return sent;
 }
@@ -131,84 +114,36 @@ export async function GET(request: NextRequest) {
 
     const allNotifications: NotificationRecord[] = [];
 
-    for (const vehicle of vehicles as Vehicle[]) {
-      try {
-        const interval = companyIntervals.get(vehicle.company_id);
-        if (!interval) {
-          console.warn(
-            `Skipping maintenance check for vehicle ${vehicle.id}: company ${vehicle.company_id} has no valid maintenance interval configured.`,
-          );
-          continue;
-        }
-
-        const lastMileage = vehicle.last_maintenance_mileage ?? 0;
-        const currentMileage = vehicle.current_mileage ?? 0;
-        const kmToNext = lastMileage + interval - currentMileage;
-
-        if (kmToNext < 0) {
-          const adminUsers = adminIdsByCompany.get(vehicle.company_id) ?? [];
-          const message = `Mantenimiento vencido para el vehiculo ${vehicle.plate}. Kilometraje actual: ${currentMileage} km.`;
-
-          allNotifications.push({
-            uid: vehicle.client_id,
-            type: 'vehicle_maintenance_due',
-            message,
-            date: new Date().toISOString(),
-            is_read: false,
-            company_id: vehicle.company_id,
-          });
-
-          if (vehicle.partner_id) {
-            allNotifications.push({
-              uid: vehicle.partner_id,
-              type: 'vehicle_maintenance_due',
-              message,
-              date: new Date().toISOString(),
-              is_read: false,
-              company_id: vehicle.company_id,
-            });
-          }
-
-          for (const adminId of adminUsers) {
-            allNotifications.push({
-              uid: adminId,
-              type: 'vehicle_maintenance_due',
-              message: `Mantenimiento vencido para el vehiculo ${vehicle.plate}. Requiere atencion inmediata.`,
-              date: new Date().toISOString(),
-              is_read: false,
-              company_id: vehicle.company_id,
-            });
-          }
-
-          vehiclesNeedingAttention++;
-        } else if (kmToNext < 500) {
-          const message = `Mantenimiento proximo para el vehiculo ${vehicle.plate}. Faltan ${kmToNext} km.`;
-
-          allNotifications.push({
-            uid: vehicle.client_id,
-            type: 'vehicle_maintenance_due',
-            message,
-            date: new Date().toISOString(),
-            is_read: false,
-            company_id: vehicle.company_id,
-          });
-
-          if (vehicle.partner_id) {
-            allNotifications.push({
-              uid: vehicle.partner_id,
-              type: 'vehicle_maintenance_due',
-              message,
-              date: new Date().toISOString(),
-              is_read: false,
-              company_id: vehicle.company_id,
-            });
-          }
-
-          vehiclesNeedingAttention++;
-        }
-      } catch (vehicleError) {
-        console.error(`Error processing vehicle ${vehicle.id}:`, vehicleError);
+    const date = new Date().toISOString();
+    for (const vehicle of vehicles ?? []) {
+      if (!vehicle.company_id) continue;
+      const interval = companyIntervals.get(vehicle.company_id);
+      if (!interval) {
+        console.warn(
+          `Skipping maintenance check for vehicle ${vehicle.id}: company ${vehicle.company_id} has no valid maintenance interval configured.`,
+        );
+        continue;
       }
+
+      const lastMileage = vehicle.last_maintenance_mileage ?? 0;
+      const currentMileage = vehicle.current_mileage ?? 0;
+      const kmToNext = lastMileage + interval - currentMileage;
+      if (kmToNext >= 500) continue;
+
+      const stage = kmToNext <= 0 ? 'overdue' : 'upcoming';
+      const recipients = new Set([
+        vehicle.client_id,
+        vehicle.partner_id,
+        ...(stage === 'overdue' ? adminIdsByCompany.get(vehicle.company_id) ?? [] : []),
+      ]);
+      for (const uid of recipients) {
+        if (!uid) continue;
+        allNotifications.push(buildMaintenanceNotification({
+          uid, vehicle: { id: vehicle.id, plate: vehicle.plate, companyId: vehicle.company_id },
+          cycleMileage: lastMileage, stage, date, currentMileage, kmToNext,
+        }));
+      }
+      vehiclesNeedingAttention++;
     }
 
     if (allNotifications.length > 0) {
