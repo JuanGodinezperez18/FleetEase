@@ -1,6 +1,7 @@
 "use client";
 
 import { formatDate } from "@/lib/date-utils";
+import { getBusinessDateKey } from "@/lib/vehicle-assignment";
 
 import { useClientPagination } from "@/hooks/use-client-pagination";
 import { ListPagination } from "@/components/common/list-pagination";
@@ -201,10 +202,16 @@ export default function AccountsPayablePage() {
     nextPage,
   } = useClientPagination(supplierPayables);
 
-const supplierPending = supplierPayables.reduce((s, p) => s + Math.max(0, p.original - p.applied), 0);
+  const supplierPending = supplierPayables.reduce((s, p) => s + Math.max(0, p.original - p.applied), 0);
   const totalPending = supplierPending;
+  const today = getBusinessDateKey(new Date());
+  // SQL DATE values already represent Monterrey calendar days. Advance the
+  // date label in UTC rather than comparing it to a time-of-day timestamp.
+  const end = new Date(`${today}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 7);
+  const lastDay = end.toISOString().slice(0, 10);
   const dueSoon = supplierPayables
-    .filter(p => p.dueDate && new Date(p.dueDate).getTime() <= Date.now() + 7 * 86400000)
+    .filter(p => p.dueDate && p.dueDate >= today && p.dueDate <= lastDay)
     .reduce((s, p) => s + Math.max(0, p.original - p.applied), 0);
 
   if (loading) {

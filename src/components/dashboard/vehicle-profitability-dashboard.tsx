@@ -6,6 +6,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
+import { endOfDay, startOfDay } from 'date-fns';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { TrendingUp, TrendingDown, DollarSign, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +14,7 @@ import { Separator } from '@/components/ui/separator';
 import type { Vehicle, FinancialRecord, FinancialCategory } from '@/types';
 import {
   filterRecordsSince,
+  filterRecordsByDateRange,
   filterRecordsByVehicle,
   sumRentalIncome,
   sumExpense,
@@ -49,6 +51,9 @@ export function VehicleProfitabilityDashboard({
 }: VehicleProfitabilityDashboardProps) {
   
   // Calcular rentabilidad por vehículo
+  const periodLabel = dateRange?.from && dateRange?.to
+    ? `${periodDays} días seleccionados`
+    : `Últimos ${periodDays} días`;
   const profitabilityData: VehicleProfitability[] = useMemo(() => {
     const depositCategoryIds = categoryIdsByAffects(financialCategories, 'security_deposit');
     const effectiveDays =
@@ -67,10 +72,10 @@ export function VehicleProfitabilityDashboard({
       .filter(v => !v.isDeleted && v.status !== 'sold')
       .map(vehicle => {
         // Filtrar registros del período
-        const vehicleRecords = filterRecordsSince(
-          filterRecordsByVehicle(financialRecords, vehicle.id),
-          cutoffDate
-        );
+        const records = filterRecordsByVehicle(financialRecords, vehicle.id);
+        const vehicleRecords = dateRange?.from && dateRange?.to
+          ? filterRecordsByDateRange(records, { from: startOfDay(dateRange.from), to: endOfDay(dateRange.to) })
+          : filterRecordsSince(records, cutoffDate);
 
         // Calcular ingresos (rentas)
         const totalIncome = sumRentalIncome(vehicleRecords, depositCategoryIds);
@@ -177,7 +182,7 @@ export function VehicleProfitabilityDashboard({
               ${metrics.totalNetProfit.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
             </div>
             <p className="text-xs text-muted-foreground">
-              Últimos {periodDays} días
+              {periodLabel}
             </p>
           </CardContent>
         </Card>
@@ -203,7 +208,7 @@ export function VehicleProfitabilityDashboard({
         <CardHeader>
           <CardTitle>Rentabilidad por Vehículo</CardTitle>
           <CardDescription>
-            Ordenado de más a menos rentable (últimos {periodDays} días)
+            Ordenado de más a menos rentable ({periodLabel.toLowerCase()})
           </CardDescription>
         </CardHeader>
         <CardContent>

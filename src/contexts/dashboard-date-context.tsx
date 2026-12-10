@@ -7,7 +7,7 @@
 
 import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import type { DateRange } from 'react-day-picker';
-import { startOfMonth, endOfMonth } from 'date-fns';
+import { differenceInCalendarDays, startOfMonth, endOfMonth } from 'date-fns';
 
 export type DateFilterPreset = 'week' | 'month' | 'year';
 
@@ -37,9 +37,7 @@ export function DashboardDateProvider({ children }: DashboardDateProviderProps) 
   const periodDays = useMemo(() => {
     if (!dateRange?.from || !dateRange?.to) return 30;
     
-    const diffTime = Math.abs(dateRange.to.getTime() - dateRange.from.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1; // +1 para incluir ambos extremos
-    return diffDays;
+    return Math.max(1, differenceInCalendarDays(dateRange.to, dateRange.from) + 1);
   }, [dateRange]);
 
   const handleSetDateRange = useCallback((range: DateRange | undefined) => {

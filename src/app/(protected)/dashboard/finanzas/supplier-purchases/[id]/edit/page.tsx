@@ -64,14 +64,18 @@ export default function EditSupplierPurchasePage() {
       let applied = 0;
       if (p.financial_record_id) {
         const lr = await supabase.from("financial_record_links").select("amount_applied,source_financial_record_id").eq("company_id", companyId).eq("target_financial_record_id", p.financial_record_id).eq("relationship_type", "supplier_payment_to_financial_record");
-        if (!lr.error && lr.data?.length) {
+        if (cancelled) return;
+        if (lr.error) { toast.error("No se pudieron verificar los pagos de la compra."); router.replace("/dashboard/finanzas/supplier-purchases"); return; }
+        if (lr.data?.length) {
           const paymentIds = lr.data.map(x => x.source_financial_record_id).filter(Boolean);
           if (paymentIds.length) {
-            const pr = await supabase.from("financial_records").select("id,amount,is_deleted,type").eq("company_id", companyId).in("id", paymentIds).eq("type", "payment").eq("is_deleted", false);
-            applied = (lr.data as any[]).reduce((sum, link) => {
-              const payment = (pr.data || []).find((row: any) => row.id === link.source_financial_record_id);
-              return sum + Number(link.amount_applied ?? payment?.amount ?? 0);
-            }, 0);
+            const pr = await supabase.from("financial_records").select("id").eq("company_id", companyId).in("id", paymentIds).eq("type", "payment").eq("is_deleted", false);
+            if (cancelled) return;
+            if (pr.error) { toast.error("No se pudieron verificar los pagos de la compra."); router.replace("/dashboard/finanzas/supplier-purchases"); return; }
+            const activePayments = new Set((pr.data || []).map(payment => payment.id));
+            applied = lr.data.reduce((sum, link) =>
+              activePayments.has(link.source_financial_record_id) ? sum + Number(link.amount_applied ?? 0) : sum, 0);
+
           }
         }
       }
