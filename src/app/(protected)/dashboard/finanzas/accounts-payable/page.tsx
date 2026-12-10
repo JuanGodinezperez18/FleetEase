@@ -53,6 +53,8 @@ export default function AccountsPayablePage() {
   const [supplierPayables, setSupplierPayables] = useState<Payable[]>([]);
   const [purchases, setPurchases] = useState<SupplierPurchase[]>([]);
   const [loading, setLoading] = useState(true);
+  const [balanceUnavailable, setBalanceUnavailable] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     if (!companyId) {
@@ -60,8 +62,16 @@ export default function AccountsPayablePage() {
       return;
     }
     let cancelled = false;
+    const failBalanceLoad = () => {
+      if (cancelled) return;
+      setSupplierPayables([]);
+      setPurchases([]);
+      setBalanceUnavailable(true);
+      setLoading(false);
+    };
     const load = async () => {
       setLoading(true);
+      setBalanceUnavailable(false);
       // Load the payable rows independently from supplier/purchase relations.
       // This keeps the A/P module from depending on PostgREST nested-relation
       // resolution; the foreign keys are still used through the IDs below.
@@ -78,9 +88,7 @@ export default function AccountsPayablePage() {
       if (cancelled) return;
       if (error) {
         console.error("[accounts-payable] Error loading supplier payables:", error);
-        setSupplierPayables([]);
-        setPurchases([]);
-        setLoading(false);
+        failBalanceLoad();
         return;
       }
 
@@ -118,12 +126,18 @@ export default function AccountsPayablePage() {
       const sourceIds = (rows || []).map((r: any) => r.source_financial_record_id).filter(Boolean);
       let appliedMap = new Map<string, number>();
       if (sourceIds.length) {
-        const { data: links } = await supabase
+        const { data: links, error: linksError } = await supabase
           .from("financial_record_links")
           .select("target_financial_record_id,amount_applied,source_financial_record_id")
           .eq("company_id", companyId)
           .eq("relationship_type", "supplier_payment_to_financial_record")
           .in("target_financial_record_id", sourceIds);
+        if (cancelled) return;
+        if (linksError) {
+          console.error("[accounts-payable] Error loading supplier payment links:", linksError);
+          failBalanceLoad();
+          return;
+        }
 
         // A deleted payment must not continue counting against the payable.
         // The payment link can remain for audit purposes, so only active
@@ -131,12 +145,19 @@ export default function AccountsPayablePage() {
         const paymentIds = [...new Set((links || []).map((link: any) => link.source_financial_record_id).filter(Boolean))];
         const activePaymentIds = new Set<string>();
         if (paymentIds.length) {
-          const { data: activePayments } = await supabase
+          const { data: activePayments, error: paymentsError } = await supabase
             .from("financial_records")
             .select("id")
             .eq("company_id", companyId)
             .eq("is_deleted", false)
+            .eq("type", "payment")
             .in("id", paymentIds);
+          if (cancelled) return;
+          if (paymentsError) {
+            console.error("[accounts-payable] Error loading active supplier payments:", paymentsError);
+            failBalanceLoad();
+            return;
+          }
           for (const payment of activePayments || []) activePaymentIds.add(payment.id);
         }
 
@@ -183,11 +204,15 @@ export default function AccountsPayablePage() {
       setPurchases(purchaseRows);
       setLoading(false);
     };
-    void load();
+    void load().catch(error => {
+      if (cancelled) return;
+      console.error("[accounts-payable] Error verifying supplier balances:", error);
+      failBalanceLoad();
+    });
     return () => {
       cancelled = true;
     };
-  }, [companyId]);
+  }, [companyId, reloadCount]);
 
   const payableStatusLabels: Record<string, string> = { paid: "Pagada", partially_paid: "Parcialmente pagada", pending: "Pendiente", cancelled: "Cancelada" };
 
@@ -229,7 +254,20 @@ export default function AccountsPayablePage() {
   }
 
 
-
+  if (balanceUnavailable) {
+    return (
+      <div className="space-y-4 p-4 sm:p-6">
+        <h1 className="fe-module-title">Cuentas por pagar</h1>
+        <div role="alert" className="rounded-xl border border-amber-400/25 bg-amber-400/10 p-4">
+          <p className="font-medium">No pudimos verificar los saldos de proveedores.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Los importes no se muestran hasta comprobar los abonos.</p>
+          <Button className="mt-3" variant="outline" onClick={() => setReloadCount(count => count + 1)}>
+            Reintentar
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative min-h-full space-y-5 overflow-hidden rounded-[18px] bg-[#080a0f] p-4 pb-24 text-white sm:space-y-6 sm:p-6 sm:pb-8 lg:p-7">
