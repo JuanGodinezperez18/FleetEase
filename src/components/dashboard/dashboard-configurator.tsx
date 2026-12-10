@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Settings, Eye, EyeOff, GripVertical, Save, X, Filter, AreaChart, Loader2, BarChart3, PieChart, ArrowUp, ArrowDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { getCoveredDashboardWidgets, hideCoveredDashboardWidgets, withDefaultDashboardCharts } from '@/lib/dashboard-widget-visibility';
+import type { MetricKPIData } from '@/types/dashboard';
 import { AVAILABLE_KPIS, CHART_WIDGETS, IconMap, DEFAULT_WIDGET_SIZE, OPERATION_DASHBOARD_WIDGETS } from '@/types/dashboard';
 import type { DashboardWidget } from '@/types/dashboard';
 import { toast } from 'sonner';
@@ -16,6 +18,7 @@ interface DashboardConfiguratorProps {
   isOpen: boolean;
   onClose: () => void;
   currentWidgets: DashboardWidget[];
+  allKPIs?: Readonly<Record<string, MetricKPIData>>;
   onSave: (widgets: DashboardWidget[]) => void;
 }
 
@@ -60,9 +63,10 @@ function normalizeDashboardWidgets(items: DashboardWidget[]): DashboardWidget[] 
     }));
 }
 
-export function DashboardConfigurator({ isOpen, onClose, currentWidgets, onSave }: DashboardConfiguratorProps) {
+export function DashboardConfigurator({ isOpen, onClose, currentWidgets, allKPIs, onSave }: DashboardConfiguratorProps) {
   const { currentUser } = useAuth();
-  const [widgets, setWidgets] = useState<DashboardWidget[]>(() => normalizeDashboardWidgets(currentWidgets));
+  const [widgets, setWidgets] = useState<DashboardWidget[]>(() => normalizeDashboardWidgets(withDefaultDashboardCharts(currentWidgets)));
+  const [autoHidden, setAutoHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isSaving, setIsSaving] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -71,7 +75,10 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, onSave 
 
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    if (isOpen) setWidgets(normalizeDashboardWidgets(currentWidgets));
+    if (isOpen) {
+      setWidgets(normalizeDashboardWidgets(withDefaultDashboardCharts(currentWidgets)));
+      setAutoHidden(new Set());
+    }
   }, [currentWidgets, isOpen]);
 
   useEffect(() => {
@@ -109,7 +116,20 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, onSave 
   const handleToggleWidget = (widgetId: string) => {
     const existingWidget = widgets.find(w => w.id === widgetId);
     if (existingWidget) {
-      setWidgets(widgets.map(w => w.id === widgetId ? { ...w, enabled: !w.enabled } : w));
+      const nextWidgets = widgets.map(w => w.id === widgetId ? { ...w, enabled: !w.enabled } : w);
+      const nextAutoHidden = new Set(autoHidden);
+      // Manual edits take precedence over automatic cleanup in this draft.
+      nextAutoHidden.delete(widgetId);
+      if (existingWidget.type === 'chart' && existingWidget.enabled && nextAutoHidden.size > 0) {
+        const candidates = nextWidgets.map(w => nextAutoHidden.has(w.id) ? { ...w, enabled: true } : w);
+        const stillCovered = getCoveredDashboardWidgets(candidates, allKPIs);
+        const restore = new Set([...nextAutoHidden].filter(id => !stillCovered.has(id)));
+        restore.forEach(id => nextAutoHidden.delete(id));
+        setWidgets(nextWidgets.map(w => restore.has(w.id) ? { ...w, enabled: true } : w));
+      } else {
+        setWidgets(nextWidgets);
+      }
+      setAutoHidden(nextAutoHidden);
       return;
     }
     const item = availableWidgets.find(w => w.id === widgetId);
@@ -136,6 +156,7 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, onSave 
   };
 
   const handleOperationPreset = () => {
+    setAutoHidden(new Set());
     const presetIds = new Set(OPERATION_DASHBOARD_WIDGETS.map(widget => widget.id));
     setWidgets(normalizeDashboardWidgets([
       ...OPERATION_DASHBOARD_WIDGETS.map(widget => ({ ...widget })),
@@ -184,6 +205,7 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, onSave 
   };
 
   if (!isOpen || !mounted) return null;
+  const coveredWidgets = getCoveredDashboardWidgets(widgets, allKPIs);
   const enabledCount = widgets.filter(w => w.enabled).length;
   const enabledOrder = widgets.filter(entry => entry.enabled).sort((a, b) => a.order - b.order);
 
@@ -256,10 +278,29 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, onSave 
             </div>
 
             <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 sm:py-5">
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.025] p-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAutoHidden(previous => new Set([...previous, ...coveredWidgets.keys()]));
+                    setWidgets(previous => hideCoveredDashboardWidgets(previous, allKPIs));
+                  }}
+                  disabled={coveredWidgets.size === 0 || isSaving}
+                  className="min-h-11 rounded-lg border border-[#d7ff3f]/25 px-3 text-left text-xs font-semibold text-[#d7ff3f] hover:bg-[#d7ff3f]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7ff3f]/40 disabled:cursor-default disabled:border-white/10 disabled:text-white/45"
+                >
+                  Ocultar duplicados de gráficas activas
+                </button>
+                <p className="min-w-0 flex-1 basis-40 text-xs text-white/60" role="status">
+                  {coveredWidgets.size > 0
+                    ? `${coveredWidgets.size} ${coveredWidgets.size === 1 ? 'tarjeta visible ya aparece en una gráfica' : 'tarjetas visibles ya aparecen en gráficas'}. Puedes volver a activarlas antes de guardar.`
+                    : 'No hay tarjetas visibles que repitan un dato mostrado en las gráficas.'}
+                </p>
+              </div>
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {filteredWidgets.map(item => {
                   const widget = widgets.find(w => w.id === item.id);
                   const isEnabled = widget?.enabled || false;
+                  const coveredBy = coveredWidgets.get(item.id);
                   const isChart = item.type === 'chart';
                   const enabledIndex = enabledOrder.findIndex(entry => entry.id === item.id);
                   const canMoveUp = isEnabled && enabledIndex > 0;
@@ -301,7 +342,7 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, onSave 
                         <div className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border', isEnabled ? 'border-[#d7ff3f]/12 bg-[#d7ff3f]/[0.07]' : 'border-white/[0.07] bg-white/[0.03]')}>
                           <Icon className={cn('h-4 w-4', isEnabled ? 'text-[#d7ff3f]' : 'text-white/30')} />
                         </div>
-                        <button type="button" onClick={() => handleToggleWidget(item.id)} className="min-w-0 flex-1 text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#d7ff3f]/30">
+                        <button type="button" onClick={() => handleToggleWidget(item.id)} aria-pressed={isEnabled} className="min-w-0 flex-1 text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#d7ff3f]/30">
                           <div className="flex items-center justify-between gap-3">
                             <div className="min-w-0">
                               <span className="block truncate text-xs font-semibold text-white/80">{item.type === 'metric' ? item.label : item.title}</span>
@@ -309,6 +350,7 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, onSave 
                                 {isChart && <AreaChart className="h-3 w-3" />}
                                 {isChart ? 'Gráfico interactivo' : categoryTranslations[item.category]}
                               </span>
+                              {coveredBy && <span className="mt-1 block break-words text-[11px] text-[#d7ff3f]/85">También en {coveredBy}</span>}
                             </div>
                             <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition-colors', isEnabled ? 'border-[#d7ff3f]/15 bg-[#d7ff3f]/[0.06]' : 'border-white/[0.06] bg-white/[0.02]')}>
                               {isEnabled ? <Eye className="h-3.5 w-3.5 text-[#d7ff3f]" /> : <EyeOff className="h-3.5 w-3.5 text-white/25" />}

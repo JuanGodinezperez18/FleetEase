@@ -6,13 +6,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-provider';
 import { useDashboardConfig, useSaveWidgetOrder } from '@/hooks/use-dashboard-config';
+import { resolveVisibleDashboardWidgets } from '@/lib/dashboard-widget-visibility';
 import { useDashboardKPIs } from '@/hooks/use-dashboard-kpis';
 import { useDashboardData } from './use-dashboard-data';
 import { useDashboardModals } from './use-dashboard-modals';
 import { useDashboardActions } from './use-dashboard-actions';
 import {
   AVAILABLE_KPIS,
-  CHART_WIDGETS,
   type DashboardWidget,
   type KPIConfig,
 } from '@/types/dashboard';
@@ -119,25 +119,10 @@ export function useDashboardPage() {
         ),
     []
   );
-  const enabledWidgets = useMemo(() => {
-    const configured =
-      dashboardConfig?.widgets.filter(w => w.enabled).sort((a, b) => a.order - b.order) || [];
-    const configuredIds = new Set(configured.map(w => w.id));
-    const missingCharts = CHART_WIDGETS.filter(chart => !configuredIds.has(chart.id));
-    const notificationsWidget = !configuredIds.has('unread-notifications')
-      ? [{
-          id: 'unread-notifications',
-          type: 'metric' as const,
-          title: 'Notificaciones sin leer',
-          category: 'SISTEMA' as const,
-          dataKey: 'unread-notifications',
-          enabled: true,
-          order: -1,
-          size: 'large' as const,
-        }]
-      : [];
-    return [...notificationsWidget, ...configured, ...missingCharts].sort((a, b) => a.order - b.order);
-  }, [dashboardConfig]);
+  const enabledWidgets = useMemo(
+    () => resolveVisibleDashboardWidgets(dashboardConfig?.widgets ?? []),
+    [dashboardConfig]
+  );
 
   const openClientListModal = React.useCallback(
     (kpiKey: string, title: string) => {

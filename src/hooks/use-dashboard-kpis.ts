@@ -105,7 +105,9 @@ export function useDashboardKPIs(dateRange?: DateRange) {
 
     const clientsWithDebt = enrichedClientMetrics.filter(cm => (cm.currentBalance || 0) > 0);
     const criticalClients = enrichedClientMetrics.filter(cm => (cm.currentBalance || 0) > 6000);
-    const licensesExpiringClients = enrichedClientMetrics.filter(cm => cm.licenseStatus === 'Próxima a Vencer' || cm.licenseStatus === 'Vencida');
+    const licensesExpiringClients = enrichedClientMetrics.filter(
+      cm => cm.status === 'active' && !cm.isDeleted && cm.licenseStatus === 'Próxima a Vencer',
+    );
     const licensesExpiringSoon = licensesExpiringClients.length;
 
     const operationalVehicles = vehicles.filter(v => v.status !== 'sold' && !v.isDeleted);

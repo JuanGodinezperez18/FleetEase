@@ -25,6 +25,7 @@ import { isDateInRange } from '@/lib/is-date-in-range';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import IncomeForm from './components/IncomeForm';
 import MassIncomeForm from './components/MassIncomeForm';
+import { useOpenNewMovement } from '@/hooks/use-open-new-movement';
 import { MetricCard } from '@/components/dashboard/components/MetricCard';
 import { IncomeMobileCard } from './components/income-mobile-card';
 
@@ -49,6 +50,12 @@ export default function IncomesPage() {
   const { dateRange } = useDashboardDate();
   const [isIncomeFormOpen, setIsIncomeFormOpen] = useState(false);
   const [isMassIncomeFormOpen, setIsMassIncomeFormOpen] = useState(false);
+
+  const openNewIncome = useCallback(() => {
+    setEditingRecord(null);
+    setIsIncomeFormOpen(true);
+  }, []);
+  useOpenNewMovement(!loadingData, openNewIncome);
 
   const incomes = useMemo(() => {
     const companyFilteredRecords = selectedCompanyId
@@ -214,10 +221,7 @@ export default function IncomesPage() {
                 Masivo
               </Button>
               <Button
-                onClick={() => {
-                  setEditingRecord(null);
-                  setIsIncomeFormOpen(true);
-                }}
+                onClick={openNewIncome}
                 className="h-10 rounded-xl bg-[#d7ff3f] px-4 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90"
               >
                 <PlusCircle className="mr-2 h-4 w-4" strokeWidth={1.75} />

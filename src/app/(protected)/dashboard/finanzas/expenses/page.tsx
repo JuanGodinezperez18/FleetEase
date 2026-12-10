@@ -23,6 +23,7 @@ import { sanitizeExpenseFormData } from '@/lib/sanitize-expense';
 import { formatCurrency } from '@/lib/utils';
 import { Progress } from '@/components/ui/progress';
 import { FormModal } from '@/components/common/form-modal';
+import { useOpenNewMovement } from '@/hooks/use-open-new-movement';
 import { MetricCard } from '@/components/dashboard/components/MetricCard';
 import { ExpenseMobileCard } from './components/expense-mobile-card';
 
@@ -147,6 +148,8 @@ export default function ExpensesPage() {
     setEditingRecord(record || null);
     setIsModalOpen(true);
   }, []);
+
+  useOpenNewMovement(!loadingData, handleOpenModal);
 
   const handleCloseModal = useCallback(() => {
     if (isSubmitting) return;
