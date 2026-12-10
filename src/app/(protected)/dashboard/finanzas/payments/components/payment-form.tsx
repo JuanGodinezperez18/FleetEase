@@ -124,9 +124,32 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
       const sourceIds = rows.map(r => r.source_financial_record_id).filter(Boolean);
       let paymentLinks: any[] = [];
       if (sourceIds.length) { const lr = await supabase.from("financial_record_links").select("target_financial_record_id,amount_applied,source_financial_record_id").eq("company_id", companyId).in("target_financial_record_id", sourceIds).eq("relationship_type", "supplier_payment_to_financial_record"); if (lr.error) { fail(lr.error); return; } paymentLinks = lr.data || []; }
-      const recordsById = new Map(financialRecords.map(r => [r.id, r]));
+      if (cancelled) return;
+      const paymentIds = [...new Set(paymentLinks.map(link => link.source_financial_record_id).filter(Boolean))];
+      const activePaymentAmounts = new Map<string, number>();
+      if (paymentIds.length) {
+        // The shared history can be incomplete or stale. Verify linked payments
+        // in the same ledger used by accounts payable before offering an amount.
+        const { data: activePayments, error: paymentError } = await supabase
+          .from("financial_records")
+          .select("id,amount")
+          .eq("company_id", companyId)
+          .eq("is_deleted", false)
+          .eq("type", "payment")
+          .in("id", paymentIds);
+        if (cancelled) return;
+        if (paymentError) { fail(paymentError); return; }
+        for (const payment of activePayments || []) {
+          activePaymentAmounts.set(payment.id, Number(payment.amount || 0));
+        }
+      }
       const applied = new Map<string, number>();
-      for (const link of paymentLinks) { const payment = recordsById.get(link.source_financial_record_id); if (!payment || payment.isDeleted) continue; applied.set(link.target_financial_record_id, (applied.get(link.target_financial_record_id) || 0) + Number(link.amount_applied ?? payment.amount ?? 0)); }
+      for (const link of paymentLinks) {
+        const paymentAmount = activePaymentAmounts.get(link.source_financial_record_id);
+        if (paymentAmount === undefined) continue;
+        const totalApplied = applied.get(link.target_financial_record_id) || 0;
+        applied.set(link.target_financial_record_id, totalApplied + Number(link.amount_applied ?? paymentAmount));
+      }
       if (!cancelled) setSupplierPayableResult({ key: supplierPayableKey, failed: false, rows: rows.map(r => { const p = r.supplier_purchases; const total = Number(r.original_amount || p?.total || 0); return { id:r.id, purchaseId:r.supplier_purchase_id || null, sourceFinancialRecordId:r.source_financial_record_id || null, purchaseDate:p?.purchase_date || null, reference:p?.reference || null, total, dueDate:r.due_date || null, status:r.status, outstanding:Math.max(0,total-(applied.get(r.source_financial_record_id) || 0)) }; }).filter(r => r.outstanding > 0.009 && recordDateOnOrBefore(r.purchaseDate, date)) });
     })().catch(fail);
     return () => { cancelled = true; };
