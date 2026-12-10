@@ -175,12 +175,29 @@ const TrendChart = ({ analytics }: { analytics: FinancialAnalytics }) => {
   );
 
   const chartKey = useMemo(
-    () => trendData.map(d => `${d.Ingresos}-${d.Gastos}-${d.Flujo}`).join("|"),
+    () => trendData.map(d => `${d.month}-${d.Ingresos}-${d.Gastos}-${d.Flujo}`).join("|"),
     [trendData]
   );
 
+  const hasMovements = trendData.some(({ Ingresos, Gastos, Flujo }) => Ingresos !== 0 || Gastos !== 0 || Flujo !== 0);
+  const showBrush = trendData.length > 4;
+  const showDots = trendData.length === 1;
+
+  if (!hasMovements) {
+    return (
+      <Section title="Tendencia financiera" description="Período seleccionado">
+        <p className="py-6 text-center text-sm text-white/60">
+          Sin movimientos para graficar en el período seleccionado.
+        </p>
+      </Section>
+    );
+  }
+
   return (
-    <Section title="Tendencia financiera" description="Ingresos, gastos y flujo de efectivo · arrastra para hacer zoom">
+    <Section
+      title="Tendencia financiera"
+      description={`Totales por mes del período seleccionado${showBrush ? " · arrastra para ajustar la vista" : ""}`}
+    >
       <div className="h-[260px] xs:h-[280px] sm:h-[320px] md:h-[360px] lg:h-[380px]">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart key={chartKey} data={trendData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
@@ -230,7 +247,7 @@ const TrendChart = ({ analytics }: { analytics: FinancialAnalytics }) => {
               stroke={CHART_COLORS.income}
               strokeWidth={2.25}
               fill="url(#gradIncome)"
-              dot={false}
+              dot={showDots ? { r: 4 } : false}
               activeDot={{ r: 5, strokeWidth: 2, stroke: "#0e1117" }}
               isAnimationActive
               animationDuration={900}
@@ -242,7 +259,7 @@ const TrendChart = ({ analytics }: { analytics: FinancialAnalytics }) => {
               stroke={CHART_COLORS.expense}
               strokeWidth={2.25}
               fill="url(#gradExpense)"
-              dot={false}
+              dot={showDots ? { r: 4 } : false}
               activeDot={{ r: 5, strokeWidth: 2, stroke: "#0e1117" }}
               isAnimationActive
               animationDuration={900}
@@ -255,14 +272,14 @@ const TrendChart = ({ analytics }: { analytics: FinancialAnalytics }) => {
               stroke={CHART_COLORS.flow}
               strokeWidth={2.25}
               fill="url(#gradFlow)"
-              dot={false}
+              dot={showDots ? { r: 4 } : false}
               activeDot={{ r: 5, strokeWidth: 2, stroke: "#0e1117" }}
               isAnimationActive
               animationDuration={900}
               animationEasing="ease-out"
               animationBegin={160}
             />
-            {trendData.length > 4 && (
+            {showBrush && (
               <Brush
                 dataKey="month"
                 height={22}

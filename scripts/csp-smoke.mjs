@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -122,6 +123,39 @@ try {
   });
   assert.equal(await page.evaluate(() => window.__cspInjectionExecuted), undefined, 'Untrusted inline script must be blocked');
   console.log('CSP smoke passed: public hydration, protected hydration, tabs, removed dead actions, matching nonces, private cache, injected script blocked. Supabase is mocked; no real writes.');
+
+  for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`${baseURL}/dashboard/clients`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Opciones de exportación' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Exportar Datos de Clientes' });
+    await dialog.evaluate(async el => {
+      await Promise.allSettled(el.getAnimations().map(animation => animation.finished));
+    });
+    const actions = [
+      dialog.getByRole('button', { name: 'Generar Exportación' }),
+      dialog.getByRole('link', { name: 'Descargar plantilla CSV' }),
+      dialog.getByRole('button', { name: 'Cerrar', exact: true }),
+    ];
+    for (const action of actions) {
+      const box = await action.boundingBox();
+      assert.ok(box && box.x >= -1 && box.y >= -1 &&
+        box.x + box.width <= viewport.width + 1 && box.y + box.height <= viewport.height + 1,
+      `Export action must stay inside ${viewport.width}×${viewport.height}`);
+    }
+
+    const scrollable = await dialog.evaluate(el => [...el.querySelectorAll('div')].some(
+      child => getComputedStyle(child).overflowY === 'auto' && child.scrollHeight > child.clientHeight,
+    ));
+    assert.equal(scrollable, true, 'Long export options must scroll inside the dialog');
+    const [download] = await Promise.all([page.waitForEvent('download'), actions[1].click()]);
+    assert.equal(download.suggestedFilename(), 'plantilla_clientes.csv');
+    const content = await readFile(await download.path(), 'utf8');
+    assert.match(content.replace(/^\uFEFF/, '').trim(), /^Nombre,Apellidos,Correo electrónico,Teléfono,[^\r\n]+$/);
+    await actions[2].click();
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  console.log('Client export browser regression passed: actions visible, options scroll and blank CSV downloads at 320 and 390 px.');
   }
 } catch (error) {
   console.error(serverLog);

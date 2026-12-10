@@ -66,6 +66,7 @@ function normalizeDashboardWidgets(items: DashboardWidget[]): DashboardWidget[] 
 export function DashboardConfigurator({ isOpen, onClose, currentWidgets, allKPIs, onSave }: DashboardConfiguratorProps) {
   const { currentUser } = useAuth();
   const [widgets, setWidgets] = useState<DashboardWidget[]>(() => normalizeDashboardWidgets(withDefaultDashboardCharts(currentWidgets)));
+  const [autoHidden, setAutoHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isSaving, setIsSaving] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -74,7 +75,10 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, allKPIs
 
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    if (isOpen) setWidgets(normalizeDashboardWidgets(withDefaultDashboardCharts(currentWidgets)));
+    if (isOpen) {
+      setWidgets(normalizeDashboardWidgets(withDefaultDashboardCharts(currentWidgets)));
+      setAutoHidden(new Set());
+    }
   }, [currentWidgets, isOpen]);
 
   useEffect(() => {
@@ -112,7 +116,20 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, allKPIs
   const handleToggleWidget = (widgetId: string) => {
     const existingWidget = widgets.find(w => w.id === widgetId);
     if (existingWidget) {
-      setWidgets(widgets.map(w => w.id === widgetId ? { ...w, enabled: !w.enabled } : w));
+      const nextWidgets = widgets.map(w => w.id === widgetId ? { ...w, enabled: !w.enabled } : w);
+      const nextAutoHidden = new Set(autoHidden);
+      // Manual edits take precedence over automatic cleanup in this draft.
+      nextAutoHidden.delete(widgetId);
+      if (existingWidget.type === 'chart' && existingWidget.enabled && nextAutoHidden.size > 0) {
+        const candidates = nextWidgets.map(w => nextAutoHidden.has(w.id) ? { ...w, enabled: true } : w);
+        const stillCovered = getCoveredDashboardWidgets(candidates, allKPIs);
+        const restore = new Set([...nextAutoHidden].filter(id => !stillCovered.has(id)));
+        restore.forEach(id => nextAutoHidden.delete(id));
+        setWidgets(nextWidgets.map(w => restore.has(w.id) ? { ...w, enabled: true } : w));
+      } else {
+        setWidgets(nextWidgets);
+      }
+      setAutoHidden(nextAutoHidden);
       return;
     }
     const item = availableWidgets.find(w => w.id === widgetId);
@@ -139,6 +156,7 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, allKPIs
   };
 
   const handleOperationPreset = () => {
+    setAutoHidden(new Set());
     const presetIds = new Set(OPERATION_DASHBOARD_WIDGETS.map(widget => widget.id));
     setWidgets(normalizeDashboardWidgets([
       ...OPERATION_DASHBOARD_WIDGETS.map(widget => ({ ...widget })),
@@ -263,7 +281,10 @@ export function DashboardConfigurator({ isOpen, onClose, currentWidgets, allKPIs
               <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.025] p-2.5">
                 <button
                   type="button"
-                  onClick={() => setWidgets(previous => hideCoveredDashboardWidgets(previous, allKPIs))}
+                  onClick={() => {
+                    setAutoHidden(previous => new Set([...previous, ...coveredWidgets.keys()]));
+                    setWidgets(previous => hideCoveredDashboardWidgets(previous, allKPIs));
+                  }}
                   disabled={coveredWidgets.size === 0 || isSaving}
                   className="min-h-11 rounded-lg border border-[#d7ff3f]/25 px-3 text-left text-xs font-semibold text-[#d7ff3f] hover:bg-[#d7ff3f]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7ff3f]/40 disabled:cursor-default disabled:border-white/10 disabled:text-white/45"
                 >

@@ -60,3 +60,36 @@ test('muestra una gráfica por defecto ausente, sin volver a activar una gráfic
   expect(screen.getByRole('button', { name: /Salud de Mantenimiento/ })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: /Notificaciones sin leer/ })).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('recupera la tarjeta ocultada automáticamente si se apaga su gráfica antes de guardar', async () => {
+  const widgets = [
+    widget('vehicles-available', 'metric', 0),
+    { ...widget('vehicles-rented', 'metric', 1), enabled: false },
+    widget('fleet-status-chart', 'chart', 2),
+  ];
+  const onSave = jest.fn();
+  render(<DashboardConfigurator
+    isOpen currentWidgets={widgets}
+    allKPIs={{
+      'vehicles-available': { value: 1, loading: false },
+      'vehicles-rented': { value: 1, loading: false },
+    }}
+    onClose={jest.fn()} onSave={onSave}
+  />);
+
+  const available = screen.getByRole('button', { name: /Vehículos Disponibles/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Ocultar duplicados de gráficas activas' }));
+  expect(available).toHaveAttribute('aria-pressed', 'false');
+
+  const chart = screen.getByRole('button', { name: /Estado de la Flota.*Gráfico interactivo/i });
+  fireEvent.click(chart);
+  expect(chart).toHaveAttribute('aria-pressed', 'false');
+  expect(available).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: /Vehículos Rentados/ })).toHaveAttribute('aria-pressed', 'false');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(onSave.mock.calls[0][0].slice(0, 3)).toEqual([
+    widgets[0], widgets[1], { ...widgets[2], enabled: false },
+  ]);
+});

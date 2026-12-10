@@ -3,7 +3,7 @@
 
 import { useMemo } from 'react';
 import type { FinancialRecord, Client, Vehicle, FinancialCategory } from '@/types';
-import { subMonths, format, subDays, startOfDay, endOfDay } from 'date-fns';
+import { eachMonthOfInterval, format, subDays, startOfDay, endOfDay } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { infallibleNormalizeDate } from '@/lib/date-utils';
 import {
@@ -95,7 +95,11 @@ export const useFinancialAnalytics = (
 
     if (!dateRange?.from || !dateRange.to) return defaultAnalytics;
 
-    const filteredRecords = filterRecordsByDateRange(financialRecords, { from: dateRange.from, to: dateRange.to });
+    const from = startOfDay(dateRange.from);
+    const to = endOfDay(dateRange.to);
+    if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from > to) return defaultAnalytics;
+
+    const filteredRecords = filterRecordsByDateRange(financialRecords, { from, to });
     const todayRecords = filterRecordsByDateRange(filteredRecords, { from: startOfDay(now), to: endOfDay(now) });
     const depositCategoryIds = categoryIdsByAffects(financialCategories, 'security_deposit');
     const refundDepositCategoryIds = new Set((financialCategories ?? []).filter(cat => cat.type === 'expense' && cat.name.trim().toLowerCase() === 'devolución de depósito').map(cat => cat.id));
@@ -188,8 +192,7 @@ export const useFinancialAnalytics = (
 
     const monthlyRecords = new Map<string, FinancialRecord[]>();
     const monthKey = (date: Date) => format(date, 'yyyy-MM');
-    for (const record of financialRecords) {
-      if (record.isDeleted) continue;
+    for (const record of filteredRecords) {
       const recordDate = infallibleNormalizeDate(record.date);
       if (!recordDate) continue;
       const key = monthKey(recordDate);
@@ -198,8 +201,8 @@ export const useFinancialAnalytics = (
       else monthlyRecords.set(key, [record]);
     }
 
-    const cashFlowAnalysis: MonthlyCashFlow[] = Array.from({ length: 12 }, (_, i) => {
-      const date = subMonths(now, 11 - i);
+    const months = filteredRecords.length ? eachMonthOfInterval({ start: from, end: to }) : [];
+    const cashFlowAnalysis: MonthlyCashFlow[] = months.map(date => {
       const monthRecords = monthlyRecords.get(monthKey(date)) || [];
       const monthIncome = sumRentalIncome(monthRecords, depositCategoryIds);
       const monthExpenses = sumExpense(monthRecords.filter(r => !isDepositRefund(r)));
@@ -217,9 +220,9 @@ export const useFinancialAnalytics = (
       if (previous === 0) return current > 0 ? 100 : current < 0 ? -100 : 0;
       return ((current - previous) / Math.abs(previous)) * 100;
     };
-    const daysInPeriod = daysBetweenInclusive(dateRange.from, dateRange.to);
-    const prevPeriodStart = subDays(dateRange.from, daysInPeriod);
-    const prevPeriodEnd = subDays(dateRange.from, 1);
+    const daysInPeriod = daysBetweenInclusive(from, to);
+    const prevPeriodStart = subDays(from, daysInPeriod);
+    const prevPeriodEnd = endOfDay(subDays(from, 1));
     const prevMonthRecords = filterRecordsByDateRange(financialRecords, { from: prevPeriodStart, to: prevPeriodEnd });
     const prevMonthExpenses = sumExpense(prevMonthRecords.filter(r => !isDepositRefund(r)));
     const prevMonthReconciliation = calculateFinancialReconciliation(prevMonthRecords, depositCategoryIds, refundDepositCategoryIds);

@@ -29,7 +29,6 @@ interface ExportDialogProps {
   clients: ClientWithMetrics[];
   balances?: Record<string, number>;
   onExport: (options: ExportOptions) => void;
-  onExportTemplate: () => void;
   isExporting?: boolean;
   children: React.ReactNode;
 }
@@ -37,7 +36,6 @@ interface ExportDialogProps {
 export const ExportDialog: React.FC<ExportDialogProps> = ({
   clients,
   onExport,
-  onExportTemplate,
   isExporting = false,
   children,
 }) => {
@@ -91,15 +89,15 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
+      <DialogContent className="max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4 sm:max-w-2xl sm:gap-4 sm:p-5">
+        <DialogHeader className="pr-8 text-left">
           <DialogTitle>Exportar Datos de Clientes</DialogTitle>
           <DialogDescription>
             Genera un archivo con {clients.length} cliente{clients.length !== 1 ? 's' : ''}. El formato visual se genera desde los datos, no desde una captura de pantalla.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-4">
+        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain pr-1">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Formato de Archivo</CardTitle>
@@ -151,15 +149,18 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
             </CardContent>
           </Card>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-            <Button onClick={handleExport} disabled={isExporting} className="w-full">
-              {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-              Generar Exportación
-            </Button>
-            <Button variant="outline" onClick={onExportTemplate} className="w-full">
-              Descargar Plantilla
-            </Button>
-          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-2">
+          <Button onClick={handleExport} disabled={isExporting} className="w-full">
+            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Generar Exportación
+          </Button>
+          <Button asChild variant="outline" className="w-full">
+            <a href="/plantillas/clientes.csv" download="plantilla_clientes.csv">
+              Descargar plantilla CSV
+            </a>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
