@@ -22,17 +22,16 @@ export default function ProfitabilityPage() {
   const { currentUser } = useAuth();
   const { vehicles = [] } = useVehicles();
   const { financialRecords = [], financialCategories = [] } = useFinances();
-  const { dateRange, periodDays } = useDashboardDate();
+  const { dateRange, dateFilterPreset, periodDays } = useDashboardDate();
   const hasVehicles = vehicles.length > 0;
   const hasRecords = financialRecords.length > 0;
 
   const getPeriodText = () => {
     if (!dateRange?.from || !dateRange?.to) return 'últimos 30 días';
-    const { from, to } = dateRange;
-    const now = new Date();
-    if (from.getMonth() === now.getMonth() && from.getFullYear() === now.getFullYear() && to.getMonth() === now.getMonth() && to.getFullYear() === now.getFullYear()) return 'mes actual';
-    if (from.getMonth() === 0 && from.getDate() === 1 && to.getMonth() === 11 && to.getDate() === 31 && from.getFullYear() === now.getFullYear()) return 'año actual';
-    return `${periodDays} días seleccionados`;
+    const period = dateFilterPreset === 'week'
+      ? 'semana seleccionada'
+      : dateFilterPreset === 'year' ? 'año seleccionado' : 'mes seleccionado';
+    return `${period} · ${periodDays} días`;
   };
 
   const userDisplayName = currentUser?.name || currentUser?.email || '';
