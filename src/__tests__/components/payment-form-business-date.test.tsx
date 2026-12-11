@@ -1,6 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PaymentForm } from '@/app/(protected)/dashboard/finanzas/payments/components/payment-form';
+import PaymentsPage from "@/app/(protected)/dashboard/finanzas/payments/page";
 import { toast } from 'sonner';
 
 const mockRpc = jest.fn();
@@ -193,4 +194,67 @@ it('únicamente habilita el pago de multa al elegir un cargo válido y aplica el
   await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_financial_payment', expect.objectContaining({
     p_payment_kind: 'multa_payment', p_client_id: 'qa-client', p_target_financial_record_id: 'qa-fine', p_amount: 575,
   })));
+});
+
+const mockReplace = jest.fn();
+let mockPaymentSearch = '';
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(mockPaymentSearch),
+  useRouter: () => ({ replace: mockReplace }),
+}));
+jest.mock('@/components/common/form-modal', () => ({
+  FormModal: ({ isOpen, children, onClose }: { isOpen: boolean, children: React.ReactNode, onClose: () => void }) =>
+    isOpen ? <div role="dialog"><button onClick={onClose}>Cerrar diálogo</button>{children}</div> : null,
+}));
+
+function loadPayablesForShortcut() {
+  mockSupplierData.suppliers = [{ id: 'supplier', name: 'Proveedor QA' }];
+  mockSupplierData.accounts_payable = [
+    { id: 'other', source_financial_record_id: 'other-source', original_amount: 800,
+      supplier_purchases: { purchase_date: '2026-11-06', reference: 'OTRA-FACTURA', total: 800 } },
+    { id: 'invoice', source_financial_record_id: 'source', original_amount: 100,
+      supplier_purchases: { purchase_date: '2026-11-06', reference: 'FACTURA-ELEGIDA', total: 100 } },
+  ];
+  mockSupplierData.financial_record_links = [{ target_financial_record_id: 'source',
+    source_financial_record_id: 'posted-payment', amount_applied: 60 }];
+  mockSupplierData.financial_records = [{ id: 'posted-payment', amount: 60 }];
+}
+
+it('al abrir Pagos desde CxP elige la factura exacta y calcula el saldo activo sin registrar el pago', async () => {
+  loadPayablesForShortcut();
+  mockPaymentSearch = 'supplierId=supplier&payableId=invoice&amount=100';
+  try {
+    render(<PaymentsPage />);
+    expect(screen.getByRole('dialog')).toBeVisible();
+    await waitFor(() => expect(screen.getByPlaceholderText('0.00')).toHaveValue(40));
+    expect(screen.getByRole('option', { name: /FACTURA-ELEGIDA/ })).toHaveProperty("selected", true);
+    expect(mockRpc).not.toHaveBeenCalled();
+  } finally { mockPaymentSearch = ''; }
+});
+
+it('si la factura del enlace ya no está pendiente no la sustituye por otra', async () => {
+  loadPayablesForShortcut();
+  mockPaymentSearch = 'supplierId=supplier&payableId=unavailable';
+  try {
+    render(<PaymentsPage />);
+    expect(await screen.findByText(/La factura del enlace ya no está disponible/)).toBeVisible();
+    expect(screen.getByPlaceholderText('0.00')).toBeDisabled();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Registrar pago' })).toBeDisabled();
+    expect(mockRpc).not.toHaveBeenCalled();
+  } finally { mockPaymentSearch = ''; }
+});
+
+it('al cerrar el atajo, un nuevo pago manual no hereda la factura anterior', async () => {
+  loadPayablesForShortcut();
+  mockPaymentSearch = 'supplierId=supplier&payableId=invoice';
+  try {
+    render(<PaymentsPage />);
+    await waitFor(() => expect(screen.getByPlaceholderText('0.00')).toHaveValue(40));
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar diálogo' }));
+    expect(mockReplace).toHaveBeenCalledWith('/dashboard/finanzas/payments', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    expect(screen.getByPlaceholderText('0.00')).toHaveValue(null);
+    expect(screen.getByRole('option', { name: 'Pago de Cliente' })).toHaveProperty('selected', true);
+    expect(mockRpc).not.toHaveBeenCalled();
+  } finally { mockPaymentSearch = ''; }
 });

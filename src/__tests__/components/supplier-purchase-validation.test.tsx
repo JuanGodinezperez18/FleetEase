@@ -179,3 +179,10 @@ it.each(['financial_record_links', 'financial_records'])('si falla %s no muestra
   const pending = await screen.findByText('Total pendiente');
   expect(pending.closest('article')).toHaveTextContent('$600.00');
 });
+
+it('enlaza Pagar a la obligación y proveedor de esa fila sin confiar el importe a la URL', async () => {
+  mockData.accounts_payable = [{ id: 'invoice', original_amount: 100, party_id: 'supplier', source_financial_record_id: 'source' }];
+  render(<AccountsPayablePage />);
+  const link = await screen.findByRole('link', { name: 'Pagar' });
+  expect(link).toHaveAttribute('href', '/dashboard/finanzas/payments?supplierId=supplier&payableId=invoice');
+});

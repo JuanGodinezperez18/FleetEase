@@ -1,14 +1,41 @@
 "use client";
 
-import { useState } from "react";
-import { HandCoins, PlusCircle } from "lucide-react";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { PlusCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormModal } from "@/components/common/form-modal";
-import { PaymentForm } from "./components/payment-form";
+import { PaymentForm, type SupplierPaymentShortcut } from "./components/payment-form";
 import { PaymentHistoryView } from "./history/components/payment-history-view";
 
+const PAYMENTS_PATH = "/dashboard/finanzas/payments";
+
 export default function PaymentsPage() {
-  const [formOpen, setFormOpen] = useState(false);
+  return (
+    <Suspense fallback={<p role="status" className="p-5 text-white/50">Cargando pagos…</p>}>
+      <PaymentsWithSearch />
+    </Suspense>
+  );
+}
+
+function PaymentsWithSearch() {
+  const params = useSearchParams();
+  const supplierId = params.get("supplierId");
+  const payableId = params.get("payableId");
+  const shortcut = supplierId && payableId ? { supplierId, payableId } : undefined;
+  return <PaymentsContent key={shortcut ? JSON.stringify(shortcut) : "payments"} shortcut={shortcut} />;
+}
+
+function PaymentsContent({ shortcut }: { shortcut?: SupplierPaymentShortcut }) {
+  const router = useRouter();
+  const [formOpen, setFormOpen] = useState(Boolean(shortcut));
+  const [initialShortcut, setInitialShortcut] = useState(shortcut);
+
+  const closeForm = () => {
+    setFormOpen(false);
+    setInitialShortcut(undefined);
+    if (shortcut) router.replace(PAYMENTS_PATH, { scroll: false });
+  };
 
   return (
     <div className="relative min-h-full space-y-5 overflow-hidden rounded-[18px] bg-[#080a0f] p-4 pb-24 text-white sm:space-y-6 sm:p-6 sm:pb-8 lg:p-7">
@@ -41,15 +68,17 @@ export default function PaymentsPage() {
 
       <FormModal
         isOpen={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={closeForm}
         title="Registrar pago"
         description="Selecciona el tipo de pago y completa los datos requeridos."
       >
-        <PaymentForm
-          embedded
-          onClose={() => setFormOpen(false)}
-          onSuccess={() => setFormOpen(false)}
-        />
+        {formOpen && (
+          <PaymentForm
+            embedded
+            supplierPaymentShortcut={initialShortcut}
+            onClose={closeForm}
+          />
+        )}
       </FormModal>
     </div>
   );
