@@ -366,7 +366,10 @@ export default function AccountsPayablePage() {
                           size="sm"
                           className="h-9 shrink-0 rounded-xl bg-[#d7ff3f] px-4 text-xs font-semibold text-[#080a0f] hover:bg-[#d7ff3f]/90"
                         >
-                          <NextLink href="/dashboard/finanzas/payments">Pagar</NextLink>
+                          <NextLink href={{
+                            pathname: "/dashboard/finanzas/payments",
+                            query: { supplierId: p.partyId, payableId: p.id },
+                          }}>Pagar</NextLink>
                         </Button>
                       </div>
                     </div>

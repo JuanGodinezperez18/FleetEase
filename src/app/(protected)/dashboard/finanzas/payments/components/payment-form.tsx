@@ -49,18 +49,23 @@ function getSupabaseErrorMessage(error: unknown): string {
   return "Error inesperado.";
 }
 
+export type SupplierPaymentShortcut = { supplierId: string; payableId: string };
+
 export interface PaymentFormProps {
+  supplierPaymentShortcut?: SupplierPaymentShortcut;
   onClose?: () => void;
   onSuccess?: () => void;
   /** Cuando true, oculta historial y header de módulo (uso en modal FAB). */
   embedded?: boolean;
 }
 
-export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFormProps) {
+export function PaymentForm({ onClose, onSuccess, embedded = false, supplierPaymentShortcut }: PaymentFormProps) {
   const { financialRecords, financialCategories, clients, partners, vehicles, credits, creditPaymentSchedules, refreshData, selectedCompanyId } = useData();
   const { currentUser } = useAuth();
-  const [kind, setKind] = useState<OperationKind>("client_payment");
-  const [entityId, setEntityId] = useState("");
+  const [kind, setKind] = useState<OperationKind>(supplierPaymentShortcut ? "supplier_payment" : "client_payment");
+  const [entityId, setEntityId] = useState(supplierPaymentShortcut?.supplierId ?? "");
+  const pendingShortcut = useRef(supplierPaymentShortcut);
+  const [shortcutUnavailable, setShortcutUnavailable] = useState(false);
   const [targetId, setTargetId] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(() => getBusinessDateKey(new Date()));
@@ -73,6 +78,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
   const [pendingCreditPayments, setPendingCreditPayments] = useState<PendingCreditPayment[]>([]);
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
+  const [supplierListCompanyId, setSupplierListCompanyId] = useState<string | null>(null);
   const [supplierPayableResult, setSupplierPayableResult] = useState<{ key: string; rows: SupplierPayable[]; failed: boolean } | null>(null);
   const companyId = selectedCompanyId || currentUser?.companyId || null;
   const actorId = currentUser?.uid;
@@ -90,9 +96,14 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
 
   useEffect(() => {
     let cancelled = false;
-    if (!companyId) { setSuppliers([]); return; }
+    if (!companyId) { setSuppliers([]); setSupplierListCompanyId(null); return; }
     void supabase.from("suppliers").select("id,name").eq("company_id", companyId).eq("is_deleted", false).eq("is_active", true).order("name")
-      .then(({ data }) => { if (!cancelled) setSuppliers((data || []) as Array<{ id: string; name: string }>); });
+      .then(({ data }) => {
+        if (!cancelled) {
+          setSuppliers((data || []) as Array<{ id: string; name: string }>);
+          setSupplierListCompanyId(companyId);
+        }
+      });
     return () => { cancelled = true; };
   }, [companyId]);
 
@@ -154,6 +165,26 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
     })().catch(fail);
     return () => { cancelled = true; };
   }, [companyId, supplierPayableKey, entityId, financialRecords, date]);
+
+  useEffect(() => {
+    const shortcut = pendingShortcut.current;
+    if (!shortcut || kind !== "supplier_payment" || entityId !== shortcut.supplierId ||
+        !companyId || supplierListCompanyId !== companyId || !matchingSupplierResult || matchingSupplierResult.failed) return;
+    pendingShortcut.current = undefined;
+    const payable = matchingSupplierResult.rows.find(row => row.id === shortcut.payableId && row.sourceFinancialRecordId);
+    if (!payable || !suppliers.some(supplier => supplier.id === shortcut.supplierId)) {
+      setShortcutUnavailable(true);
+      return;
+    }
+    // Use the verified outstanding balance, never an amount from the URL.
+    setTargetId(payable.id);
+    setAmount(payable.outstanding.toFixed(2));
+  }, [companyId, entityId, kind, matchingSupplierResult, supplierListCompanyId, suppliers]);
+
+  const clearShortcut = () => {
+    pendingShortcut.current = undefined;
+    setShortcutUnavailable(false);
+  };
 
   const paymentCategory = useMemo(() => {
     const aliases: Record<PaymentKind, string[]> = {
@@ -252,6 +283,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
     : !entityId ? "Selecciona un proveedor para ver sus compras pendientes."
     : !matchingSupplierResult ? "Cargando compras pendientes…"
     : matchingSupplierResult.failed ? "No se pudieron consultar las compras pendientes. Vuelve a seleccionar el proveedor."
+    : shortcutUnavailable ? "La factura del enlace ya no está disponible. Verifica la obligación o selecciona otra compra pendiente."
     : !supplierPayables.length ? "Este proveedor no tiene compras pendientes para la fecha seleccionada."
     : !selectedSupplierPayable ? "Selecciona la compra o factura pendiente a la que se aplicará el pago."
     : null;
@@ -268,7 +300,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
     : kind === "security_deposit_refund" ? depositAvailableByClient.get(entityId) || 0
     : paymentSource === "security_deposit" && kind === "client_payment" ? Math.min(targetOutstanding, depositAvailable) : targetOutstanding;
 
-  const reset = () => { setEntityId(""); setTargetId(""); setAmount(""); setReference(""); setPaymentSource("direct"); };
+  const reset = () => { clearShortcut(); setEntityId(""); setTargetId(""); setAmount(""); setReference(""); setPaymentSource("direct"); };
 
   const savePayment = async (retryId?: string) => {
     if (savingRef.current) return;
@@ -476,7 +508,11 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                     <Input
                       type="date" lang="es-MX" title="Formato día/mes/año" max={getBusinessDateKey(new Date())}
                       value={date}
-                      onChange={e => setDate(e.target.value)}
+                      onChange={e => {
+                        clearShortcut();
+                        setDate(e.target.value);
+                        if (kind === "supplier_payment") setAmount("");
+                      }}
                       className="border-white/10 bg-white/[0.03] text-white"
                     />
                   </div>
@@ -493,7 +529,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                         ? "Cliente"
                         : "Proveedor"}
                     </Label>
-                    <Select value={entityId} onValueChange={v => { setEntityId(v); setTargetId(""); if (kind === "supplier_payment" || kind === "multa_payment") setAmount(""); }}>
+                    <Select value={entityId} onValueChange={v => { clearShortcut(); setEntityId(v); setTargetId(""); if (kind === "supplier_payment" || kind === "multa_payment") setAmount(""); }}>
                       <SelectTrigger aria-label={kind === "client_payment" || kind === "security_deposit_refund" || kind === "multa_payment" ? "Cliente" : kind === "credit_payment" ? "Crédito / Cliente" : kind === "partner_payment" ? "Socio" : "Proveedor"} className="border-white/10 bg-white/[0.03] text-white">
                         <SelectValue placeholder="Seleccionar..." />
                       </SelectTrigger>
@@ -512,7 +548,7 @@ export function PaymentForm({ onClose, onSuccess, embedded = false }: PaymentFor
                   {kind === "supplier_payment" && (
                     <div className="space-y-2 md:col-span-2">
                       <Label className="text-white/50">Compra / factura pendiente</Label>
-                      <Select value={targetId} onValueChange={v => { setTargetId(v); const p = supplierPayables.find(row => row.id === v); setAmount(p ? p.outstanding.toFixed(2) : ""); }} disabled={!entityId || supplierPayables.length === 0}>
+                      <Select value={targetId} onValueChange={v => { clearShortcut(); setTargetId(v); const p = supplierPayables.find(row => row.id === v); setAmount(p ? p.outstanding.toFixed(2) : ""); }} disabled={!entityId || supplierPayables.length === 0}>
                         <SelectTrigger aria-label="Compra o factura pendiente" className="border-white/10 bg-white/[0.03] text-white"><SelectValue placeholder="Seleccionar compra pendiente..." /></SelectTrigger>
                         <SelectContent>{supplierPayables.map(row => <SelectItem key={row.id} value={row.id}>{(row.reference || "Compra sin referencia") + " · " + (row.purchaseDate ? formatDate(row.purchaseDate) : "Sin fecha") + " · Pendiente " + formatCurrency(row.outstanding)}</SelectItem>)}</SelectContent>
                       </Select>
