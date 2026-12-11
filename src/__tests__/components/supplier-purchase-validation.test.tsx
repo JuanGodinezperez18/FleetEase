@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 const mockRpc = jest.fn();
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
 const mockData: Record<string, unknown[]> = {};
+const mockErrors: Record<string, { message: string }> = {};
 jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
   useParams: () => ({ id: 'purchase' }),
@@ -27,7 +28,8 @@ jest.mock('@/lib/supabase', () => ({ supabase: {
         return q;
       },
       order: () => q, limit: () => q, not: () => q, neq: () => q, in: () => q,
-      then: (resolve: (result: { data: unknown[]; error: null }) => unknown) => Promise.resolve({ data, error: null }).then(resolve),
+      then: (resolve: (result: { data: unknown[] | null; error: { message: string } | null }) => unknown) =>
+        Promise.resolve(mockErrors[table] ? { data: null, error: mockErrors[table] } : { data, error: null }).then(resolve),
       maybeSingle: async () => ({ data: data[0] || null }),
     };
     return q;
@@ -47,6 +49,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.setSystemTime(new Date('2026-12-09T04:00:00Z'));
   for (const key of Object.keys(mockData)) delete mockData[key];
+  for (const key of Object.keys(mockErrors)) delete mockErrors[key];
   mockData.suppliers = [{ id: 'supplier', name: 'Proveedor QA' }];
   mockData.financial_records = [];
   mockRpc.mockResolvedValue({ data: { id: 'purchase' }, error: null });
@@ -134,4 +137,45 @@ it('al editar la compra suma solo abonos activos y su importe aplicado', async (
   ];
   render(<EditSupplierPurchasePage />);
   expect(await screen.findByText(/Pagado hasta ahora/)).toHaveTextContent('$150.00');
+});
+
+it('ofrece la segunda partida del mismo concepto después de vincular la primera a otro proveedor', async () => {
+  mockData.suppliers = [{ id: 'auto-a', name: 'Proveedor A' }, { id: 'auto-b', name: 'Proveedor B' }];
+  mockData.financial_records = [{
+    id: 'expense', description: 'Suspensión QA', date: '2026-12-08',
+    items: [{ id: 'first', concept: 'Amortiguador', amount: 250.20, catalog_item_id: 'catalog' },
+      { id: 'second', concept: 'Amortiguador', amount: 356.45, catalog_item_id: 'catalog' }],
+  }];
+  mockData.supplier_purchase_allocations = [
+    { purchase_id: 'purchase-a', financial_record_id: 'expense', expense_item_id: 'first', amount: 250.20 },
+  ];
+  mockData.supplier_purchases = [{ id: 'purchase-a', supplier_id: 'auto-a', suppliers: { name: 'Proveedor A' }, purchase_date: '2026-12-08' }];
+  render(<SupplierPurchasesForm open onOpenChange={jest.fn()} />);
+  const supplier = await screen.findByRole('option', { name: 'Proveedor B' });
+  fireEvent.change(supplier.closest('select')!, { target: { value: 'auto-b' } });
+  fireEvent.change(screen.getByRole('option', { name: /Suspensión QA/ }).closest('select')!, { target: { value: 'expense' } });
+  expect(screen.queryByRole('option', { name: /Amortiguador.*250.20/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /Amortiguador.*356.45/ })).toHaveValue('second');
+  fireEvent.click(screen.getByRole('button', { name: 'Registrar compra' }));
+  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_supplier_purchase', expect.objectContaining({
+    p_supplier_id: 'auto-b',
+    p_total: 356.45,
+    p_items: [expect.objectContaining({ expense_item_id: 'second', unit_price: 356.45 })],
+  })));
+});
+
+
+it.each(['financial_record_links', 'financial_records'])('si falla %s no muestra un saldo falso y permite reintentar', async (table) => {
+  mockData.accounts_payable = [{ id: 'ap', original_amount: 1000, party_id: 'supplier', source_financial_record_id: 'invoice' }];
+  mockData.financial_record_links = [{ target_financial_record_id: 'invoice', source_financial_record_id: 'payment', amount_applied: 400 }];
+  mockData.financial_records = [{ id: 'payment', type: 'payment', is_deleted: false }];
+  mockErrors[table] = { message: 'Error temporal de prueba' };
+  render(<AccountsPayablePage />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos verificar los saldos');
+  expect(screen.queryByText('Total pendiente')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Pagar' })).not.toBeInTheDocument();
+  delete mockErrors[table];
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+  const pending = await screen.findByText('Total pendiente');
+  expect(pending.closest('article')).toHaveTextContent('$600.00');
 });

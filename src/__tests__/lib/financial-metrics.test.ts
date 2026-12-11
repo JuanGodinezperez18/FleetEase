@@ -402,3 +402,14 @@ describe('financial-metrics', () => {
     });
   });
 });
+
+it('mantiene el gasto operativo al abonar al proveedor y descuenta el abono solo del flujo', () => {
+  const expenses = [makeRecord({ id: 'parts', type: 'expense', amount: 606.65, category: 'Refacciones' })];
+  const income = makeRecord({ id: 'rent', amount: 1050 });
+  const payment = makeRecord({ id: 'supplier-payment', type: 'payment', amount: 120.25, category: 'Pago a proveedor' });
+  const baseline = [income, ...expenses];
+  const paid = [...baseline, payment];
+  expect(calculateNetProfit(paid)).toBe(calculateNetProfit(baseline));
+  expect(calculateNetProfit(paid)).toBeCloseTo(443.35, 2);
+  expect(calculateCashFlowBreakdown(paid)).toMatchObject({ supplierPayments: 120.25, cashOutflow: 120.25 });
+});
