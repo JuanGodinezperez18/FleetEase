@@ -4,7 +4,7 @@ import { getBusinessDateKey } from '@/lib/vehicle-assignment';
 import { useForm, type Resolver, Controller, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { supabase } from "@/lib/supabase";
 import { useFinances } from "@/contexts/providers/finances-provider";
@@ -320,8 +320,7 @@ const ExpensesForm = forwardRef<ExpensesFormHandles, ExpensesFormProps>(({ onSub
     if (!hasPartner || !form.getFieldState("paymentMethod").isDirty) {
       setValue("paymentMethod", hasPartner ? "company_pays_for_partner" : "company_absorbs");
     }
-    if (!expenseVehicle) setValue("mileageAtExpense", undefined);
-  }, [expenseVehicle, form, hasPartner, isEditing, setValue, defaultValues]);
+  }, [form, hasPartner, isEditing, setValue, defaultValues]);
 
   const isCompanyExpense = !selectedClientId || selectedClientId === NONE_SELECT_VALUE;
 
@@ -330,11 +329,26 @@ const ExpensesForm = forwardRef<ExpensesFormHandles, ExpensesFormProps>(({ onSub
     [expenseCategories, selectedCategoryId]
   );
 
+  const mileageVehicleId = expenseVehicle?.id ?? null;
+  const suggestedMileage = selectedVehicle?.currentMileage;
+  const previousMileageVehicleId = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!isEditing && selectedVehicle && form.getValues("mileageAtExpense") === undefined) {
-      setValue("mileageAtExpense", selectedVehicle.currentMileage);
+    if (isEditing) return;
+    const previousId = previousMileageVehicleId.current;
+    previousMileageVehicleId.current = mileageVehicleId;
+    const currentReading = form.getValues("mileageAtExpense");
+
+    if (!mileageVehicleId) {
+      if (currentReading !== undefined) setValue("mileageAtExpense", undefined);
+      return;
     }
-  }, [isEditing, selectedVehicle, setValue, form]);
+    // Do not carry a captured reading over to a different vehicle.
+    const changedVehicle = previousId !== null && previousId !== mileageVehicleId;
+    if (changedVehicle || (currentReading === undefined && suggestedMileage !== undefined)) {
+      setValue("mileageAtExpense", suggestedMileage);
+    }
+  }, [isEditing, mileageVehicleId, suggestedMileage, setValue, form]);
 
   useEffect(() => {
     if (initialData?.id || !selectedVehicle || !selectedCategory) return;
