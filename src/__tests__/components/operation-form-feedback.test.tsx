@@ -50,3 +50,63 @@ test('Kilometraje explica la falta de vehículo y enlaza a una asignación para 
   expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled();
   expect(submit).not.toHaveBeenCalled();
 });
+
+describe('Kilometraje de un gasto existente', () => {
+  const vehicleId = '12345678-1234-4234-8234-123456789012';
+  const props = { onSubmit: jest.fn(), companies: [], expenseCategories: [], isSubmitting: false, onClose: jest.fn() };
+
+  beforeEach(() => {
+    mockVehicles.push({ id: vehicleId, companyId: 'qa', status: 'active', createdAt: '2025-01-01', currentMileage: 42000 });
+  });
+  afterEach(() => { mockVehicles.length = 0; });
+
+  it('muestra la lectura histórica sin permitir editarla', async () => {
+    render(<ExpensesForm {...props} initialData={{ id: 'gasto-qa', vehicleId, mileageAtExpense: 38000 }} />);
+    await act(async () => {});
+    const field = screen.getByRole('spinbutton', { name: 'Kilometraje al momento del gasto' });
+    expect(field).toHaveValue(38000);
+    expect(field).toBeDisabled();
+    expect(field).toHaveAccessibleDescription(/no se puede cambiar al editar el gasto/i);
+  });
+
+  it('no sustituye una lectura histórica ausente por el kilometraje actual', async () => {
+    render(<ExpensesForm {...props} initialData={{ id: 'gasto-qa', vehicleId }} />);
+    await act(async () => {});
+    expect(screen.getByRole('spinbutton', { name: 'Kilometraje al momento del gasto' })).toHaveValue(null);
+  });
+
+  it('permite capturar kilometraje al registrar un gasto nuevo con vehículo', async () => {
+    render(<ExpensesForm {...props} initialData={{ vehicleId }} />);
+    await act(async () => {});
+    const field = screen.getByRole('spinbutton', { name: 'Kilometraje al momento del gasto' });
+    expect(field).toBeEnabled();
+    expect(field).toHaveValue(42000);
+    fireEvent.change(field, { target: { value: '42125' } });
+    expect(field).toHaveValue(42125);
+  });
+});
+
+test.each([18000, undefined])('Gastos sustituye la lectura anterior al cambiar de vehículo (nueva lectura: %s)', async (newMileage) => {
+  const firstId = '12345678-1234-4234-8234-123456789012';
+  const otherId = '87654321-1234-4234-8234-123456789012';
+  const common = { companyId: 'qa', status: 'active', createdAt: '2025-01-01', make: 'Nissan', model: 'Versa' };
+  mockVehicles.push(
+    { ...common, id: firstId, plate: 'QA-UNO', currentMileage: 42000 },
+    { ...common, id: otherId, plate: 'QA-DOS', currentMileage: newMileage },
+  );
+  try {
+    const submit = jest.fn();
+    render(<ExpensesForm initialData={{ vehicleId: firstId }} onSubmit={submit} companies={[]} expenseCategories={[]} isSubmitting={false} onClose={jest.fn()} />);
+    await act(async () => {});
+    const field = screen.getByRole('spinbutton', { name: 'Kilometraje al momento del gasto' });
+    expect(field).toHaveValue(42000);
+    fireEvent.change(field, { target: { value: '42500' } });
+    const vehicle = screen.getByRole('combobox', { name: 'Vehículo (opcional)' });
+    fireEvent.keyDown(vehicle, { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: /QA-DOS/ }));
+    expect(field).toHaveValue(newMileage ?? null);
+    expect(submit).not.toHaveBeenCalled();
+  } finally {
+    mockVehicles.length = 0;
+  }
+});
