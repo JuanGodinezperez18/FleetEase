@@ -5,13 +5,14 @@ import { toast } from 'sonner';
 
 const mockRpc = jest.fn();
 const mockSupplierData: Record<string, unknown[]> = {};
+const mockSupplierErrors: Record<string, Error> = {};
 const mockData = { financialRecords: [] as Array<Record<string, unknown>>, financialCategories: [] as Array<Record<string, unknown>>, clients: [] as Array<Record<string, unknown>>, partners: [], credits: [] as Array<Record<string, unknown>>, creditPaymentSchedules: [], selectedCompanyId: 'qa', refreshData: jest.fn() };
 jest.mock('@/contexts/data-provider', () => ({ useData: () => mockData, calculatePartnerBalance: () => 0 }));
 jest.mock('@/contexts/auth-provider', () => ({ useAuth: () => ({ currentUser: { uid: 'qa-user', companyId: 'qa' } }) }));
 jest.mock('@/app/(protected)/dashboard/finanzas/payments/history/components/payment-history-view', () => ({ PaymentHistoryView: () => null }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock('@/lib/supabase', () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args), from: (table: string) => {
-  const result = Promise.resolve({ data: mockSupplierData[table] || [], error: null });
+  const result = Promise.resolve({ data: mockSupplierData[table] || [], error: mockSupplierErrors[table] || null });
   const query = { select: () => query, eq: () => query, in: () => query, order: () => query, then: result.then.bind(result) };
   return query;
 } } }));
@@ -34,6 +35,7 @@ afterEach(() => {
   mockData.financialCategories = [];
   mockRpc.mockReset();
   Object.keys(mockSupplierData).forEach(key => delete mockSupplierData[key]);
+  Object.keys(mockSupplierErrors).forEach(key => delete mockSupplierErrors[key]);
   sessionStorage.clear();
 });
 
@@ -113,6 +115,10 @@ it('solo habilita un abono a proveedor cuando se elige una compra pendiente disp
   mockSupplierData.accounts_payable = [{ id: 'invoice', source_financial_record_id: 'source', original_amount: 100,
     status: 'partially_paid', supplier_purchases: { purchase_date: '2026-11-06', reference: 'QA-2026', total: 100 },
   }];
+  // The payment exists in the ledger, but has not appeared in the shared cache.
+  mockSupplierData.financial_record_links = [{ target_financial_record_id: 'source',
+    source_financial_record_id: 'posted-payment', amount_applied: 60 }];
+  mockSupplierData.financial_records = [{ id: 'posted-payment' }];
   mockData.financialCategories = [{ type: 'payment', name: 'Pago a Proveedor' }];
   mockRpc.mockResolvedValue({ data: { success: true }, error: null });
   render(<PaymentForm embedded />);
@@ -124,13 +130,38 @@ it('solo habilita un abono a proveedor cuando se elige una compra pendiente disp
   expect(submit).toBeDisabled();
   fireEvent.change(invoice.closest('select')!, { target: { value: 'invoice' } });
   const amount = screen.getByPlaceholderText('0.00');
-  expect(amount).toHaveValue(100);
+  expect(amount).toHaveValue(40);
   fireEvent.change(amount, { target: { value: '40' } });
   expect(submit).toBeEnabled();
   fireEvent.click(submit);
   await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('create_financial_payment', expect.objectContaining({
     p_payment_kind: 'supplier_payment', p_supplier_id: 'supplier', p_target_financial_record_id: 'source', p_amount: 40,
   })));
+});
+
+it('bloquea registrar un abono cuando no se puede verificar el saldo en el registro de pagos', async () => {
+  mockSupplierData.suppliers = [{ id: 'supplier', name: 'Proveedor QA' }];
+  mockSupplierData.accounts_payable = [{ id: 'invoice', source_financial_record_id: 'source',
+    original_amount: 100, status: 'partially_paid',
+    supplier_purchases: { purchase_date: '2026-11-06', reference: 'QA-2026', total: 100 } }];
+  mockSupplierData.financial_record_links = [{ target_financial_record_id: 'source',
+    source_financial_record_id: 'posted-payment', amount_applied: 60 }];
+  mockSupplierErrors.financial_records = new Error('No disponible');
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    render(<PaymentForm embedded />);
+    fireEvent.change(screen.getByRole('option', { name: 'Pago a Proveedor' }).closest('select')!,
+      { target: { value: 'supplier_payment' } });
+    const supplier = await screen.findByRole('option', { name: 'Proveedor QA' });
+    fireEvent.change(supplier.closest('select')!, { target: { value: 'supplier' } });
+    expect(await screen.findByText(/No se pudieron consultar las compras pendientes/)).toBeVisible();
+    expect(screen.queryByRole('option', { name: /QA-2026/ })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('0.00')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeDisabled();
+    expect(mockRpc).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
 });
 
 it('no deja capturar importe ni registrar un pago de multa sin elegir un cargo pendiente', () => {
