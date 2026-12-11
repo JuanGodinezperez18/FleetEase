@@ -13,7 +13,7 @@ import { useClients } from "@/contexts/providers/clients-provider";
 import { useData } from "@/contexts/data-provider";
 import type { FinancialRecord, Company, FinancialCategory } from "@/types";
 import { Input } from "@/components/ui/input";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { MultipleFileInput } from "@/components/common/multiple-file-input";
 import { infallibleNormalizeDate } from "@/lib/date-utils";
 import { isClientCreatedOnOrBefore, isVehicleCreatedOnOrBefore } from "@/lib/filter-clients-by-date";
@@ -331,10 +331,10 @@ const ExpensesForm = forwardRef<ExpensesFormHandles, ExpensesFormProps>(({ onSub
   );
 
   useEffect(() => {
-    if (selectedVehicle && form.getValues("mileageAtExpense") === undefined) {
+    if (!isEditing && selectedVehicle && form.getValues("mileageAtExpense") === undefined) {
       setValue("mileageAtExpense", selectedVehicle.currentMileage);
     }
-  }, [selectedVehicle, setValue, form]);
+  }, [isEditing, selectedVehicle, setValue, form]);
 
   useEffect(() => {
     if (initialData?.id || !selectedVehicle || !selectedCategory) return;
@@ -401,7 +401,27 @@ const ExpensesForm = forwardRef<ExpensesFormHandles, ExpensesFormProps>(({ onSub
             <FormField control={control} name="categoryId" render={({ field }) => <FormItem><FormLabel>Categoría</FormLabel><Select onValueChange={v => { if (v === newCategoryValue) { setIsNewCategoryModalOpen(true); return; } field.onChange(v); }} value={field.value || ""} disabled={isSubmitting || isEditing}><FormControl><SelectTrigger><SelectValue placeholder="Seleccionar categoría..." /></SelectTrigger></FormControl><SelectContent><SelectItem value={newCategoryValue} className="text-primary"><div className="flex items-center gap-2"><PlusCircle className="h-4 w-4" /> Crear nueva categoría</div></SelectItem>{selectableCategories.map(cat => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
           </div>
 
-          <FormField control={control} name="mileageAtExpense" render={({ field }) => <FormItem><FormLabel>Kilometraje al momento del gasto</FormLabel><FormControl><Input type="number" {...field} value={field.value ?? ""} onChange={e => field.onChange(e.target.value === "" ? undefined : Number(e.target.value))} disabled={isSubmitting || (!isEditing && !expenseVehicle)} /></FormControl><FormMessage /></FormItem>} />
+          <FormField control={control} name="mileageAtExpense" render={({ field }) => (
+            <FormItem>
+              <FormLabel>Kilometraje al momento del gasto</FormLabel>
+              <FormControl>
+                <Input
+                  type="number"
+                  {...field}
+                  value={field.value ?? ""}
+                  onChange={e => field.onChange(e.target.value === "" ? undefined : Number(e.target.value))}
+                  disabled={isSubmitting || isEditing || !expenseVehicle}
+                />
+              </FormControl>
+              {isEditing && (
+                <FormDescription>
+                  {field.value == null ? "No se registró kilometraje. " : ""}
+                  El kilometraje no se puede cambiar al editar el gasto.
+                </FormDescription>
+              )}
+              <FormMessage />
+            </FormItem>
+          )} />
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
